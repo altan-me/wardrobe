@@ -303,6 +303,7 @@ function stageState() {
 
 export function wardrobeImportApi(options = {}) {
   let root;
+  let dataDir;
   let jobsDir;
   let importedFile;
   let libraryAssetDir;
@@ -316,14 +317,20 @@ export function wardrobeImportApi(options = {}) {
   const mistralBaseUrl = () => setting("MISTRAL_API_BASE_URL", DEFAULT_MISTRAL_BASE_URL).replace(/\/$/, "");
   const openaiBaseUrl = () => setting("OPENAI_API_BASE_URL", DEFAULT_OPENAI_BASE_URL).replace(/\/$/, "");
 
+  // Default inside dataDir so the reference photo persists in the container's data volume.
+  function modelReferencePath() {
+    const configured = setting("WARDROBE_MODEL_REFERENCE", "").trim();
+    return configured ? path.resolve(root, configured) : path.join(dataDir, "model-reference.png");
+  }
+
   async function setupStatus() {
     const hasMistralApiKey = Boolean(setting("MISTRAL_API_KEY").trim());
     const hasOpenaiApiKey = Boolean(setting("OPENAI_API_KEY").trim());
-    const referenceSetting = setting("WARDROBE_MODEL_REFERENCE", "data/model-reference.png");
-    const referencePath = path.resolve(root, referenceSetting);
+    const fullReferencePath = modelReferencePath();
+    const relReference = path.relative(root, fullReferencePath);
     let hasModelReference = false;
     try {
-      hasModelReference = (await stat(referencePath)).isFile();
+      hasModelReference = (await stat(fullReferencePath)).isFile();
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
@@ -333,7 +340,7 @@ export function wardrobeImportApi(options = {}) {
       hasMistralApiKey,
       hasOpenaiApiKey,
       hasModelReference,
-      modelReference: referenceSetting,
+      modelReference: relReference && !relReference.startsWith("..") && !path.isAbsolute(relReference) ? relReference : fullReferencePath,
     };
   }
 
@@ -405,11 +412,11 @@ export function wardrobeImportApi(options = {}) {
     try {
       const key = setting("OPENAI_API_KEY");
       if (!key) throw new Error("OPENAI_API_KEY is not configured");
-      const modelPath = path.resolve(root, setting("WARDROBE_MODEL_REFERENCE", "data/model-reference.png"));
+      const modelPath = modelReferencePath();
       let modelData;
       try { modelData = await readFile(modelPath); }
       catch (error) {
-        if (error.code === "ENOENT") throw new Error(`Model reference not found at ${modelPath}`);
+        if (error.code === "ENOENT") throw new Error("Model reference photo missing — upload one in the web UI or place it at data/model-reference.png");
         throw error;
       }
       const outfit = (await loadOutfits()).find((item) => item.id === outfitId);
@@ -536,12 +543,12 @@ export function wardrobeImportApi(options = {}) {
             : `garment-${current.stages.garment.attempts}.png`;
           const garmentFile = path.join(dir, garmentName);
           const garmentData = await readFile(garmentFile);
-          const modelPath = path.resolve(root, setting("WARDROBE_MODEL_REFERENCE", "data/model-reference.png"));
+          const modelPath = modelReferencePath();
           let modelData;
           try {
             modelData = await readFile(modelPath);
           } catch (error) {
-            if (error.code === "ENOENT") throw new Error(`Model reference not found at ${modelPath}. Set WARDROBE_MODEL_REFERENCE or add data/model-reference.png.`);
+            if (error.code === "ENOENT") throw new Error("Model reference photo missing — upload one in the web UI or place it at data/model-reference.png.");
             throw error;
           }
           const basePrompt = options.modeledPrompt || "Create a professional horizontal 3:2 editorial fashion photograph of the person in Image 1 wearing the exact garment from Image 2. Preserve the person's recognizable identity, face, hair, age and proportions. Preserve every garment color, material, fit, construction, graphic, logo and distinctive detail. Keep the complete featured item clearly visible and unobstructed, use understated neutral supporting clothes, realistic anatomy, natural light, authentic fabric, a tasteful real-world setting, and leave environmental space around the model. No text, watermark, product mockup, or synthetic appearance.";
@@ -582,6 +589,54 @@ export function wardrobeImportApi(options = {}) {
         return json(res, 200, await loadImported());
       }
       if (url.pathname === "/api/import/config" && req.method === "GET") {
+        return json(res, 200, await setupStatus());
+      }
+      if (url.pathname === "/api/import/model-reference" && req.method === "GET") {
+        const file = modelReferencePath();
+        const bytes = await readFile(file);
+        const ext = path.extname(file).toLowerCase();
+        res.setHeader("Content-Type", ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png");
+        res.setHeader("Cache-Control", "no-store");
+        return res.end(bytes);
+      }
+      if (url.pathname === "/api/import/model-reference" && req.method === "POST") {
+        const input = await body(req);
+        const raw = decodeImage(input || {});
+        let png;
+        try { png = await normalizeImage(raw.data); }
+        catch { throw Object.assign(new Error("Could not read that image — upload a valid photo (PNG, JPEG, WebP, or AVIF)"), { status: 400 }); }
+        const target = modelReferencePath();
+        await mkdir(path.dirname(target), { recursive: true });
+        const tmp = `${target}.${randomUUID()}.tmp`;
+        try {
+          await writeFile(tmp, png);
+          await rename(tmp, target);
+        } catch (error) {
+          await rm(tmp, { force: true });
+          if (error.code === "EBUSY") {
+            // rename() fails with EBUSY on a single-file bind mount; overwrite in place instead.
+            try { await writeFile(target, png); }
+            catch (writeError) {
+              if (["EACCES", "EPERM", "EROFS", "EBUSY"].includes(writeError.code)) {
+                throw Object.assign(new Error("Model reference location is read-only — remove the model-reference bind mount or point WARDROBE_MODEL_REFERENCE into /app/data"), { status: 400 });
+              }
+              throw writeError;
+            }
+            return json(res, 200, await setupStatus());
+          }
+          if (["EACCES", "EPERM", "EROFS"].includes(error.code)) {
+            throw Object.assign(new Error("Model reference location is read-only — remove the model-reference bind mount or point WARDROBE_MODEL_REFERENCE into /app/data"), { status: 400 });
+          }
+          throw error;
+        }
+        return json(res, 200, await setupStatus());
+      }
+      if (url.pathname === "/api/import/model-reference" && req.method === "DELETE") {
+        const target = modelReferencePath();
+        if (target !== path.join(dataDir, "model-reference.png")) {
+          throw Object.assign(new Error("Only the default data/model-reference.png can be removed from the web UI"), { status: 400 });
+        }
+        await rm(target, { force: true });
         return json(res, 200, await setupStatus());
       }
       const wardrobeItemMatch = url.pathname.match(/^\/api\/import\/wardrobe\/(import-[a-f0-9-]{36})$/i);
@@ -719,8 +774,8 @@ export function wardrobeImportApi(options = {}) {
           if (!setting("OPENAI_API_KEY").trim()) {
             return json(res, 503, { error: "Add OPENAI_API_KEY to .env, then restart the app, to generate modeled outfit photos." });
           }
-          try { await stat(path.resolve(root, setting("WARDROBE_MODEL_REFERENCE", "data/model-reference.png"))); }
-          catch { return json(res, 503, { error: "Add a PNG reference photo of yourself at data/model-reference.png to generate modeled outfits." }); }
+          try { await stat(modelReferencePath()); }
+          catch { return json(res, 503, { error: "Upload a model reference photo in the web UI (or add data/model-reference.png) to generate modeled outfits." }); }
           const input = await body(req);
           const extraPrompt = typeof input?.prompt === "string" ? input.prompt.trim().slice(0, 1200) : "";
           const updated = await updateOutfits((records) => {
@@ -889,7 +944,7 @@ export function wardrobeImportApi(options = {}) {
     apply: "serve",
     async configResolved(config) {
       root = config.root;
-      const dataDir = path.resolve(root, setting("WARDROBE_DATA_DIR", "data"));
+      dataDir = path.resolve(root, setting("WARDROBE_DATA_DIR", "data"));
       jobsDir = path.join(dataDir, "jobs");
       importedFile = path.join(dataDir, "library.json");
       libraryAssetDir = path.join(dataDir, "imported");

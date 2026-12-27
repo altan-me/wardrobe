@@ -1,19 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, List, Plus, Trash, X } from "@phosphor-icons/react";
-import { WardrobeImportFlow } from "./import-flow.jsx";
+import { ImageLightbox, WardrobeImportFlow } from "./import-flow.jsx";
+import { ModelReferencePicker } from "./ModelReferencePicker.jsx";
 import { OutfitGalleryItem, OutfitSelectionBar, OutfitViewer } from "./outfits.jsx";
 import { applyTheme, readInitialTheme, THEMES } from "./theme.js";
 
-function HeaderMenu({ theme, onThemeChange }) {
+function HeaderMenu({ theme, onThemeChange, onReferenceChange }) {
   const [open, setOpen] = useState(false);
+  const [refSetup, setRefSetup] = useState(null);
+  const [tick, setTick] = useState(0);
+  const [lightboxSrc, setLightboxSrc] = useState(null);
   const wrapRef = useRef(null);
   const buttonRef = useRef(null);
 
   useEffect(() => {
     if (!open) return undefined;
+    setLightboxSrc(null);
+    fetch("/api/import/config", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((config) => { if (config) { setRefSetup(config); setTick(Date.now()); } })
+      .catch(() => {});
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
     const onPointerDown = (event) => { if (!wrapRef.current?.contains(event.target)) setOpen(false); };
     const onKeyDown = (event) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !lightboxSrc) {
         setOpen(false);
         buttonRef.current?.focus();
       }
@@ -24,7 +37,7 @@ function HeaderMenu({ theme, onThemeChange }) {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [open]);
+  }, [open, lightboxSrc]);
 
   return (
     <div className="header-menu-wrap" ref={wrapRef}>
@@ -39,7 +52,7 @@ function HeaderMenu({ theme, onThemeChange }) {
         {open ? <X size={20} weight="regular" aria-hidden="true" /> : <List size={20} weight="regular" aria-hidden="true" />}
       </button>
       {open && (
-        <div className="header-menu-popover" id="header-appearance-menu" role="group" aria-label="Theme">
+        <div className="header-menu-popover" id="header-appearance-menu" role="group" aria-label="Theme and model reference">
           <p className="header-menu-label">Theme</p>
           {Object.entries(THEMES).map(([id, option]) => (
             <button
@@ -54,8 +67,21 @@ function HeaderMenu({ theme, onThemeChange }) {
               {theme === id && <Check size={14} weight="bold" aria-hidden="true" />}
             </button>
           ))}
+
+          <div className="header-menu-divider" />
+          <p className="header-menu-label">Model reference</p>
+          {refSetup ? (
+            <ModelReferencePicker
+              variant="menu"
+              setup={refSetup}
+              version={tick}
+              onUpdate={(nextSetup) => { setRefSetup(nextSetup); onReferenceChange?.(); }}
+              onPreview={(src) => setLightboxSrc(src)}
+            />
+          ) : <p className="header-menu-hint">Loading…</p>}
         </div>
       )}
+      {lightboxSrc && <ImageLightbox src={lightboxSrc} alt="Model reference photo" onClose={() => setLightboxSrc(null)} />}
     </div>
   );
 }
@@ -559,6 +585,7 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [theme, setTheme] = useState(readInitialTheme);
+  const [referenceVersion, setReferenceVersion] = useState(0);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
 
@@ -767,7 +794,7 @@ export function App() {
             <p className="piece-count">{showingOutfits ? `${outfits.length} ${outfits.length === 1 ? "outfit" : "outfits"}` : `${items.length} ${items.length === 1 ? "piece" : "pieces"}`}</p>
             <div className="header-actions">
               <button type="button" className="create-outfit-button" onClick={startSelecting} disabled={selecting || !items.length}>Create outfit</button>
-              <HeaderMenu theme={theme} onThemeChange={setTheme} />
+              <HeaderMenu theme={theme} onThemeChange={setTheme} onReferenceChange={() => setReferenceVersion((v) => v + 1)} />
             </div>
           </div>
           <nav className="category-nav" aria-label="Filter wardrobe by item type">
@@ -844,7 +871,7 @@ export function App() {
           onGenerate={handleGenerateFromViewer}
         />
       )}
-      <WardrobeImportFlow onGarmentApproved={addImportedItem} onModeledApproved={attachImportedModeledImage} />
+      <WardrobeImportFlow onGarmentApproved={addImportedItem} onModeledApproved={attachImportedModeledImage} referenceVersion={referenceVersion} />
     </div>
   );
 }

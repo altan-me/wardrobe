@@ -235,6 +235,8 @@
 .import-card.is-rejected { opacity: 0.55; }
 .import-card.is-selected { border-color: rgba(36, 35, 31, 0.48); background: rgba(255, 255, 255, 0.7); }
 
+.import-setup-panel { display: grid; gap: 14px; }
+
 .import-analyzing { display: grid; place-items: center; gap: 12px; padding: 20px 16px; text-align: center; color: var(--import-ink); }
 .import-analyzing__previews { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 100%; }
 .import-analyzing__previews img { width: 96px; height: 112px; object-fit: contain; padding: 6px; border: 1px solid var(--import-line); border-radius: 12px; background: var(--import-ivory); }

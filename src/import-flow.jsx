@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowCounterClockwise, Check, MagnifyingGlassPlus, Plus, SpinnerGap, Trash, UploadSimple, WarningCircle, X } from "@phosphor-icons/react";
+import { ModelReferencePicker } from "./ModelReferencePicker.jsx";
 import "./import-flow.css";
 
 const API = "/api/import/jobs";
@@ -181,7 +182,7 @@ function CropReviewEditor({ job, box, onChange, busy, onAction }) {
   );
 }
 
-function ImageLightbox({ src, alt, onClose }) {
+export function ImageLightbox({ src, alt, onClose }) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   useEffect(() => {
@@ -275,7 +276,7 @@ function CleanupEditor({ job, tolerance, setTolerance, busy, onPreview, onAccept
   );
 }
 
-export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved }) {
+export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved, referenceVersion = 0 }) {
   const inputRef = useRef(null);
   const [jobs, setJobs] = useState([]);
   const [drafts, setDrafts] = useState({});
@@ -302,6 +303,12 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved }) {
       })
       .catch(() => {});
   }, []);
+
+  // Refresh setup readiness when the reference photo is uploaded/replaced from the header menu.
+  useEffect(() => {
+    if (!referenceVersion) return;
+    api(CONFIG_API).then(setSetup).catch(() => {});
+  }, [referenceVersion]);
 
   const refresh = useCallback(async (id) => {
     try {
@@ -436,9 +443,20 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved }) {
       </aside>
       <div className="import-popover-backdrop" data-open={open} onMouseDown={(event) => event.target === event.currentTarget && setOpen(false)}>
         <section className="import-popover" role="dialog" aria-modal="true" aria-labelledby="import-title">
-          <header className="import-popover__header"><div><p className="import-popover__eyebrow">Wardrobe import</p><h2 className="import-popover__title" id="import-title">{uploading.length ? activeStatus.text : readyCount ? `${readyCount} ready for review` : activeStatus?.tone === "error" ? "Import needs attention" : jobs.length ? "Preparing new pieces" : notice?.text || "Add to your wardrobe"}</h2></div><button className="import-icon-button" type="button" onClick={() => setOpen(false)} aria-label="Close import progress"><X size={20} /></button></header>
+          <header className="import-popover__header"><div><p className="import-popover__eyebrow">Wardrobe import</p><h2 className="import-popover__title" id="import-title">{setupRequired ? (!setup.hasModelReference && setup.hasMistralApiKey && setup.hasOpenaiApiKey ? "Add model reference photo" : "Setup required") : uploading.length ? activeStatus.text : readyCount ? `${readyCount} ready for review` : activeStatus?.tone === "error" ? "Import needs attention" : jobs.length ? "Preparing new pieces" : notice?.text || "Add to your wardrobe"}</h2></div><button className="import-icon-button" type="button" onClick={() => setOpen(false)} aria-label="Close import progress"><X size={20} /></button></header>
           {error && <p className="import-status is-error" role="alert">{error}</p>}
-          {!jobs.length ? setupRequired ? <div className="import-drop-target import-setup-warning"><WarningCircle size={30} /><h2>Setup required</h2><p>Add your Mistral API key (<code>MISTRAL_API_KEY</code>, for detection) and OpenAI API key (<code>OPENAI_API_KEY</code>, for image generation) to <code>.env</code> and a PNG reference photo of yourself at <code>{setup.modelReference || "data/model-reference.png"}</code>, then restart the app.</p></div> : uploading.length ? (
+          {!jobs.length ? setupRequired ? (
+            <div className="import-setup-panel">
+              {(!setup.hasMistralApiKey || !setup.hasOpenaiApiKey) && (
+                <div className="import-drop-target import-setup-warning">
+                  <WarningCircle size={30} />
+                  <h2>API keys required</h2>
+                  <p>Add {[!setup.hasMistralApiKey && "MISTRAL_API_KEY", !setup.hasOpenaiApiKey && "OPENAI_API_KEY"].filter(Boolean).map((name) => <code key={name}>{name} </code>)} to <code>.env</code>, then restart the server.</p>
+                </div>
+              )}
+              {!setup.hasModelReference && <ModelReferencePicker variant="card" setup={setup} version={referenceVersion} onUpdate={setSetup} onPreview={(src, alt) => setLightbox({ src, alt })} />}
+            </div>
+          ) : uploading.length ? (
             <div className="import-analyzing" role="status" aria-live="polite">
               <div className="import-analyzing__previews">{uploading.slice(0, 4).map((item) => <img key={item.id} src={item.dataUrl} alt={item.name} />)}</div>
               <SpinnerGap size={28} className="import-spinner" aria-hidden="true" />
@@ -454,6 +472,7 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved }) {
               <div className="import-actions"><button className="import-button" onClick={() => inputRef.current?.click()}><Plus size={14} /> Add another</button></div>
             </>
           )}
+          {setup?.hasModelReference && !setupRequired && <ModelReferencePicker variant="compact" setup={setup} version={referenceVersion} onUpdate={setSetup} onPreview={(src, alt) => setLightbox({ src, alt })} />}
         </section>
       </div>
       {lightbox && <ImageLightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} />}

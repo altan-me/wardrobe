@@ -5,11 +5,11 @@ import path from "node:path";
 import test from "node:test";
 import { wardrobeImportApi } from "./import-job-api.mjs";
 
-async function startApi(t) {
+async function startApi(t, extraEnv = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), "wardrobe-api-test-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   let handler;
-  const plugin = wardrobeImportApi({ env: { WARDROBE_DATA_DIR: "data" } });
+  const plugin = wardrobeImportApi({ env: { WARDROBE_DATA_DIR: "data", ...extraEnv } });
   await plugin.configResolved({ root });
   plugin.configureServer({ middlewares: { use(fn) { handler = fn; } } });
 
@@ -33,7 +33,7 @@ async function startApi(t) {
     return { status: res.statusCode, headers: res.headers, body: nextCalled ? null : JSON.parse(res.body || "{}"), nextCalled };
   };
 
-  return { root, request };
+  return { root, request, handler };
 }
 
 test("rejects non-local Host headers before touching the import API", async (t) => {
@@ -127,6 +127,61 @@ async function seedReviewJob(root, id, name) {
   await writeFile(path.join(dir, "job.json"), JSON.stringify(job));
   return `import-${id}`;
 }
+
+test("model reference photo can be uploaded, converted to PNG, served, and removed via API without restart", async (t) => {
+  const sharp = (await import("sharp")).default;
+  const { root, request, handler } = await startApi(t, { MISTRAL_API_KEY: "test-mistral", OPENAI_API_KEY: "test-openai" });
+
+  const before = await request({ url: "/api/import/config" });
+  assert.equal(before.body.hasModelReference, false);
+
+  const bad = await request({ method: "POST", url: "/api/import/model-reference", body: JSON.stringify({ imageDataUrl: "data:image/png;base64,bm90LWFuLWltYWdl" }) });
+  assert.equal(bad.status, 400);
+  assert.equal((await request({ url: "/api/import/config" })).body.hasModelReference, false);
+
+  const jpegBytes = await sharp({ create: { width: 120, height: 160, channels: 3, background: { r: 140, g: 110, b: 90 } } }).jpeg().toBuffer();
+  const saved = await request({ method: "POST", url: "/api/import/model-reference", body: JSON.stringify({ imageDataUrl: `data:image/jpeg;base64,${jpegBytes.toString("base64")}` }) });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.hasModelReference, true);
+  assert.equal(saved.body.modelReference, "data/model-reference.png");
+  assert.equal(saved.body.hasMistralApiKey, true);
+  assert.equal(saved.body.hasOpenaiApiKey, true);
+  assert.equal(saved.body.ready, true, "setup becomes ready immediately after upload without restart");
+
+  const onDiskPath = path.join(root, "data", "model-reference.png");
+  assert.equal((await sharp(onDiskPath).metadata()).format, "png", "uploaded JPEG is normalized to PNG on disk");
+
+  const chunks = [];
+  const getRes = { headers: {}, statusCode: 200, setHeader(k, v) { this.headers[k] = v; }, end(c) { if (c) chunks.push(Buffer.from(c)); } };
+  await handler({ method: "GET", url: "/api/import/model-reference", headers: { host: "localhost:5173" }, async *[Symbol.asyncIterator]() {} }, getRes, () => {});
+  assert.equal(getRes.statusCode, 200);
+  assert.equal(getRes.headers["Content-Type"], "image/png");
+  assert.equal((await sharp(Buffer.concat(chunks)).metadata()).width, 120);
+
+  const missingBody = await request({ method: "POST", url: "/api/import/model-reference", body: JSON.stringify({}) });
+  assert.equal(missingBody.status, 400);
+
+  const removed = await request({ method: "DELETE", url: "/api/import/model-reference" });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.hasModelReference, false);
+  assert.equal(removed.body.ready, false);
+});
+
+test("model reference DELETE refuses custom paths outside dataDir and POST honors custom path", async (t) => {
+  const sharp = (await import("sharp")).default;
+  const { root, request } = await startApi(t, { WARDROBE_MODEL_REFERENCE: "custom-ref.png" });
+  const customPath = path.join(root, "custom-ref.png");
+  await sharp({ create: { width: 40, height: 50, channels: 3, background: { r: 10, g: 20, b: 30 } } }).png().toFile(customPath);
+
+  const removed = await request({ method: "DELETE", url: "/api/import/model-reference" });
+  assert.equal(removed.status, 400);
+  assert.equal((await sharp(customPath).metadata()).width, 40, "custom file must not be deleted");
+
+  const jpegBytes = await sharp({ create: { width: 60, height: 80, channels: 3, background: { r: 50, g: 60, b: 70 } } }).jpeg().toBuffer();
+  const saved = await request({ method: "POST", url: "/api/import/model-reference", body: JSON.stringify({ imageDataUrl: `data:image/jpeg;base64,${jpegBytes.toString("base64")}` }) });
+  assert.equal(saved.status, 200);
+  assert.equal((await sharp(customPath).metadata()).width, 60, "POST writes to configured custom path");
+});
 
 test("adjusts crop box from original.png with exact bounds and guards review state", async (t) => {
   const sharp = (await import("sharp")).default;

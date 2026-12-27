@@ -28,14 +28,13 @@ cp .env.example .env
 ```
 
 1. Fill in `MISTRAL_API_KEY` and `OPENAI_API_KEY` in `.env`.
-2. Place a clear PNG photo of yourself at `data/model-reference.png` (used for modeled photos).
-3. Start the dev server and open [http://localhost:5173](http://localhost:5173):
+2. Start the dev server and open [http://localhost:5173](http://localhost:5173):
 
 ```bash
 npm run dev
 ```
 
-The web importer stays disabled until both API keys and the model reference photo are present. Servers bind to `127.0.0.1` by default.
+The model reference photo (used for modeled photos of you) can either be placed at `data/model-reference.png` beforehand **or uploaded right in the web UI** — click the import button when prompted, choose a photo, and save. It is normalized to PNG and written to `data/model-reference.png` immediately (no restart needed). You can also replace or remove it anytime at the bottom of the import panel. Servers bind to `127.0.0.1` by default.
 
 ## Features
 
@@ -44,7 +43,7 @@ The web importer stays disabled until both API keys and the model reference phot
 - **Clean cutouts & modeled photos:** OpenAI `gpt-image` creates product cutouts (cleaned locally with chroma-key removal and an edge-tolerance fallback slider) and modeled previews of you wearing the item. Click any review image to enlarge it.
 - **Wardrobe gallery:** Filter by category, edit names/tags/colors (with image color picker and palette extraction), and save everything to `data/library.json`.
 - **Outfit ideas:** Click **Create outfit**, pick 2–8 pieces across categories, and save to the **Outfits** tab — optionally generating a modeled photo of yourself wearing the full combination. Outfit records are saved in `data/looks.json` and generated images in `data/outfit-images/`; deleting an outfit never deletes your clothes.
-- **Themes:** Pick **Default** (original warm paper look) or **Soft pink** in the top-right hamburger menu. Saved per browser.
+- **Hamburger menu:** Switch between **Default** and **Soft pink** themes (saved per browser), and preview (click to enlarge) or replace your model reference photo anytime.
 
 ## Configuration
 
@@ -94,7 +93,7 @@ Details: [import-clothes/SKILL.md](.agents/skills/import-clothes/SKILL.md), [gen
 - `.env` and `data/` are excluded via `.dockerignore` — secrets and personal photos are never baked into the image.
 - New GHCR packages default to **private**: either make the package public in GitHub Packages settings or `docker login ghcr.io` before pulling.
 
-Run locally with your `.env` and reference photo:
+Run locally with your `.env` (API keys only — no reference photo file needed on the host):
 
 ```bash
 docker run -d --name wardrobe \
@@ -102,12 +101,11 @@ docker run -d --name wardrobe \
   -p 127.0.0.1:3000:3000 \
   --env-file .env \
   -v wardrobe-data:/app/data \
-  -v "$PWD/data/model-reference.png:/app/data/model-reference.png:ro" \
   ghcr.io/altan-me/wardrobe:latest
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Notes:
-- Ensure `data/model-reference.png` is readable by the container user (`chmod 644 data/model-reference.png` on the host). If you mount a host folder to `/app/data` instead of the named volume, run `chown -R 65532:65532 ./data` on Linux first.
+Open [http://localhost:3000](http://localhost:3000) and **upload your model reference photo in the web UI** when prompted — it is saved to `/app/data/model-reference.png` inside the `wardrobe-data` volume, so it persists across container restarts and updates. Notes:
+- If you prefer to mount `model-reference.png` read-only from the host instead, add `-v "$PWD/data/model-reference.png:/app/data/model-reference.png:ro"` (Web UI upload/replace is then disabled by the read-only mount). If you mount a whole host folder to `/app/data`, run `chown -R 65532:65532 ./data` on Linux first so the non-root container user can write to it.
 - Keep `-p 127.0.0.1:3000:3000` so it stays loopback-only; the API enforces localhost `Host`/`Origin` headers. For remote access behind a reverse proxy, have the proxy set `Host: localhost`.
 
 ## License

@@ -1,0 +1,29 @@
+.mrp-card { display: grid; justify-items: center; gap: 12px; padding: 22px; border: 1px solid var(--line, #cfc8bc); border-radius: 18px; background: var(--import-ivory, var(--paper)); color: var(--ink); text-align: center; }
+.mrp-card h3 { margin: 0; font-size: 18px; font-weight: 550; }
+.mrp-card p { max-width: 48ch; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.mrp-card-preview { width: 124px; height: 156px; object-fit: cover; border: 1px solid var(--line, #cfc8bc); border-radius: 12px; background: var(--paper); }
+.mrp-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.mrp-actions.center { justify-content: center; }
+.mrp-error { margin: 0; color: var(--accent); font-size: 12px; line-height: 1.35; }
+
+.mrp-compact { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 10px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line, #cfc8bc); color: var(--muted); font-size: 12px; }
+.mrp-compact.in-menu { grid-template-columns: 1fr; justify-items: stretch; margin-top: 0; padding-top: 2px; border-top: 0; color: var(--ink); }
+.mrp-compact.in-menu > .mrp-label { text-align: center; font-size: 11px; color: var(--muted); }
+.mrp-compact > .mrp-label { min-width: 0; }
+.mrp-thumb-box, .mrp-thumb-btn { display: grid; place-items: center; overflow: hidden; border: 1px solid var(--line, #cfc8bc); border-radius: 8px; background: var(--paper); }
+.mrp-thumb-box { width: 36px; height: 44px; }
+.mrp-thumb-btn { width: 36px; height: 44px; padding: 2px; cursor: zoom-in; }
+.mrp-thumb-box img, .mrp-thumb-btn img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.mrp-compact.in-menu .mrp-thumb-btn, .mrp-compact.in-menu .mrp-thumb-box { width: 100%; height: 160px; padding: 6px; }
+.mrp-compact.in-menu .mrp-thumb-btn img, .mrp-compact.in-menu .mrp-thumb-box img { max-height: 146px; }
+.mrp-thumb-btn:hover { border-color: var(--ink); }
+.mrp-thumb-box.dashed { border-style: dashed; border-color: var(--accent); }
+
+.mrp-compact.in-menu .mrp-actions { display: grid; grid-template-columns: 1fr 1fr; }
+.mrp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 4px 11px; border: 1px solid var(--line, #cfc8bc); border-radius: 8px; background: transparent; color: var(--ink); font-size: 11px; font-weight: 500; cursor: pointer; }
+.mrp-compact.in-menu .mrp-btn { min-height: 34px; font-size: 12px; }
+.mrp-btn:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.mrp-btn.primary, .mrp-btn.primary:hover { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.mrp-btn.full { width: 100%; }
+.mrp-btn:disabled, .mrp-actions .import-button:disabled { opacity: .5; cursor: default; }
+.mrp-compact .mrp-error { grid-column: 1 / -1; }
