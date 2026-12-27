@@ -1,6 +1,6 @@
 ---
 name: import-clothes
-description: Extract unique garments from outfit or model photos, reconstruct clean transparent clothing cutouts, generate identity-preserving modeled editorial photos, and import approved items directly into this Wardrobe project's local JSON database. Use when a user asks Codex to add, ingest, extract, or import clothes from a folder of photos into Wardrobe, wants modeled photos for imported pieces, or wants finished wardrobe PNGs without using the in-app OpenAI import flow.
+description: Extract unique garments from outfit or model photos, reconstruct clean transparent clothing cutouts, generate identity-preserving modeled editorial photos with OpenAI image models, and import approved items directly into this Wardrobe project's local JSON database. Use when a user asks to add, ingest, extract, or import clothes from a folder of photos into Wardrobe, wants modeled photos for imported pieces, or wants finished wardrobe PNGs without using the in-app import flow.
 ---
 
 # Import Clothes
@@ -11,13 +11,15 @@ Turn photos of worn clothing into source-faithful transparent catalog PNGs and m
 
 Obtain the source-image folder unless the user already supplied it. Resolve relative paths from the repository root. Confirm this is the Wardrobe repository by checking for `package.json`, `scripts/import-job-api.mjs`, and `data/` in `.gitignore`.
 
+Require `OPENAI_API_KEY` for image generation steps (the CLI `scripts/image-tool.mjs` reads `.env` at the repository root automatically). Check that `OPENAI_API_KEY` is set in `.env` or the environment; if missing, ask the user to add an OpenAI API key to `.env` and stop before generating images.
+
 At the start, check for the identity reference at `data/model-reference.png` or the local path configured by `WARDROBE_MODEL_REFERENCE`. If neither exists, ask: `Please provide a clear PNG reference photo of yourself for the modeled wardrobe images. What is its local path?` Do not begin modeled generation until the user supplies it. Keep the image local and never add it to Git.
 
 Default to direct database import when the user asks to add clothes to Wardrobe. If they only request cutouts, ask for a new output-folder name instead and skip the database step.
 
 ## Rules
 
-- Read and follow the built-in `imagegen` skill before generating or editing an image.
+- Generate and edit images with the bundled CLI `node scripts/image-tool.mjs` (run from the repository root), which calls OpenAI's Images Edit API (`gpt-image-2` by default) and local chroma cleanup.
 - Preserve every source image unchanged.
 - Produce one clothing item per PNG, except an established matching pair such as shoes.
 - Remove the wearer, skin, hair, mannequin, hanger, props, other layers, and scene.
@@ -29,7 +31,7 @@ Default to direct database import when the user asks to add clothes to Wardrobe.
 
 ## Parallel work
 
-Use subagents for large source folders or more than eight generated items when the current environment supports them. Give each worker a disjoint set of source files or manifest slugs and require it to return the slug, prompt, reference paths, chroma path, modeled path, and visual-review notes.
+Use subagents for large source folders or more than eight generated items when the current environment supports them. Give each worker a disjoint set of source files or manifest slugs and require it to return the slug, prompt, reference paths, chroma path, modeled path, and visual-review notes. Bound concurrency to avoid API rate limits (`429`).
 
 Keep one main agent responsible for the global item inventory, physical-identity deduplication, manifest reconciliation, database write, and final contact-sheet QA. Never let two workers generate or write the same slug. Run batches in waves when concurrency is limited, and resume only missing or failed slugs.
 
@@ -92,27 +94,33 @@ For each generated item, crop the strongest view with about 12% padding and pres
 
 ### 4. Generate evidence-bound cutouts
 
-Use Imagegen with the primary crop and only a genuinely complementary second crop. Ask for the complete empty item centered on a perfectly uniform chroma background with generous padding and no shadow. State the exact source-supported construction and all uncertain details that must be omitted.
+Use `scripts/image-tool.mjs edit` with the primary crop (`Image 1` in the prompt) and, only if genuinely useful, a complementary second crop (`--image` 2 -> `Image 2`). Each `--image` flag is sent to OpenAI as a separate native image input in order. Ask for the complete empty item centered on a perfectly uniform chroma background with generous padding and no shadow. State the exact source-supported construction and all uncertain details that must be omitted.
 
 Default to `#00ff00`; use `#ff00ff` for green garments unless magenta is prominent. Otherwise choose a maximally distant saturated RGB key. Never use a key color present in the garment.
 
-Save generated chroma images to `$WORK/chroma/SLUG.png`. Compare every result against its source before accepting it.
+```bash
+node scripts/image-tool.mjs edit \
+  --image "$WORK/crops/SLUG-primary.jpg" \
+  --size 1024x1024 \
+  --prompt "Asset type: ecommerce catalog product cutout. Input image: The reference photograph shows the exact garment, either by itself or worn by a person. Reconstruct ONLY the complete empty <item> as a clean, front-facing ecommerce catalog product photograph. Remove the wearer and every other garment, object, and background element. Preserve exact primary color <COLOR> (<material/texture>), silhouette, neckline, sleeves, fastenings, pattern, and legible details: <details>. Omit uncertain logos or text. Centered straight-on product view with generous even padding, entire item inside the frame. Perfectly flat, absolutely uniform solid <KEY_HEX> chroma-key background edge-to-edge. No shadows, gradients, floor, reflection, or watermark." \
+  --out "$WORK/chroma/SLUG.png"
+```
+
+Save generated chroma images to `$WORK/chroma/SLUG.png`. Compare every result against its source before continuing.
 
 ### 5. Remove the chroma background
 
-Prefer the helper bundled with the built-in Imagegen skill:
+Remove the chroma key locally with the repo's bundled cleanup pipeline (no extra AI call):
 
 ```bash
-python3 "${CODEX_HOME:-$HOME/.codex}/skills/.system/imagegen/scripts/remove_chroma_key.py" \
+node scripts/image-tool.mjs chroma \
   --input "$WORK/chroma/SLUG.png" \
-  --out "$WORK/items/SLUG.png" \
-  --auto-key border \
-  --soft-matte \
-  --transparent-threshold 12 \
-  --opaque-threshold 220 \
-  --despill \
-  --force
+  --key "#00ff00" \
+  --tolerance 46 \
+  --out "$WORK/items/SLUG.png"
 ```
+
+Pass the exact key you used in step 4 (`--key` auto-detects the top-left corner color when omitted). The command prints JSON including `verification.contaminatedPixels`. Use `--tolerance` (18–110) to adjust edge strength.
 
 If removal damages the item, regenerate with a more distant key instead of forcing the matte.
 
@@ -133,7 +141,16 @@ Inspect checkerboard contact sheets of at most 12 items and compare sensitive re
 
 Use `data/model-reference.png` as the identity reference unless `WARDROBE_MODEL_REFERENCE` points to another local PNG. If neither exists, ask the user for a clear reference photo before continuing. Never add that photo to Git.
 
-For every accepted cutout, use Imagegen with the identity image first and exact garment PNG second. Save a horizontal 3:2 PNG as `$WORK/modeled/SLUG.png` and set `modeledFile` to `SLUG.png` in the manifest.
+For every accepted cutout, run `scripts/image-tool.mjs edit` with the identity image first (`--image` 1 -> `Image 1`) and the exact garment PNG second (`--image` 2 -> `Image 2`). Save a horizontal 3:2 PNG (`--size 1536x1024`) as `$WORK/modeled/SLUG.png` and set `modeledFile` to `SLUG.png` in the manifest.
+
+```bash
+node scripts/image-tool.mjs edit \
+  --image "<identity reference path>" \
+  --image "$WORK/items/SLUG.png" \
+  --size 1536x1024 \
+  --prompt "<generation brief below>" \
+  --out "$WORK/modeled/SLUG.png"
+```
 
 Use this generation brief:
 
@@ -166,7 +183,7 @@ node .agents/skills/import-clothes/scripts/import-to-wardrobe.mjs \
 
 The script validates the cutouts and modeled PNGs, copies them into `data/imported/`, and atomically updates `data/library.json`. It derives stable UUIDs from cutout content, so rerunning an identical import updates metadata and modeled photos without creating duplicates.
 
-Restart the dev server only if the running app does not pick up the database change, then verify the new item count at `/api/import/wardrobe` and visually inspect the gallery.
+Refresh the gallery in the running app (or restart the dev server if it is not running) and verify the new item count at `/api/import/wardrobe`.
 
 For cutout-only delivery, create the requested new child folder under the repository root and copy only accepted PNGs into it. Do not write the database.
 

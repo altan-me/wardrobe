@@ -247,6 +247,23 @@
 .import-cleanup-strength label strong { color: var(--import-ink); font-weight: 600; }
 .import-cleanup-strength input[type="range"] { padding-inline: 0; border: 0; accent-color: var(--import-ink); }
 .import-cleanup-scale { display: flex; justify-content: space-between; gap: 16px; color: var(--import-muted); font-size: 10px; }
+.crop-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.crop-figure { display: grid; gap: 6px; min-width: 0; margin: 0; }
+.crop-stage { position: relative; width: 100%; overflow: hidden; border: 1px solid var(--import-line); border-radius: 14px; background: var(--import-ivory); user-select: none; touch-action: none; }
+.crop-stage > img { display: block; width: 100%; height: auto; pointer-events: none; }
+.crop-selection { position: absolute; border: 2px solid #fbf8f1; outline: 1px solid rgba(36, 35, 31, .85); box-shadow: 0 0 0 9999px rgba(24, 23, 20, .42); cursor: move; touch-action: none; }
+.crop-handle { position: absolute; width: 16px; height: 16px; border: 2px solid var(--import-ink); border-radius: 4px; background: var(--import-paper); touch-action: none; }
+.crop-handle--nw { left: 4px; top: 4px; cursor: nwse-resize; }
+.crop-handle--ne { right: 4px; top: 4px; cursor: nesw-resize; }
+.crop-handle--sw { left: 4px; bottom: 4px; cursor: nesw-resize; }
+.crop-handle--se { right: 4px; bottom: 4px; cursor: nwse-resize; }
+.crop-preview-box { position: relative; width: 100%; overflow: hidden; border: 1px solid var(--import-line); border-radius: 14px; background: var(--import-ivory); }
+.crop-preview-box > img { position: absolute; left: 0; top: 0; max-width: none; height: auto; pointer-events: none; }
+.crop-caption { margin: 0; color: var(--import-muted); font-size: 11px; }
+.crop-coords { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.crop-coords label { display: grid; gap: 4px; color: var(--import-muted); font-size: 11px; }
+.crop-coords input { width: 100%; box-sizing: border-box; padding: 8px 9px; color: var(--import-ink); background: transparent; border: 1px solid var(--import-line); border-radius: 8px; font: inherit; font-size: 12px; }
+@media (max-width: 640px) { .crop-editor-grid { grid-template-columns: 1fr; } }
 .import-fields { display: grid; gap: 14px; align-content: start; }
 .import-field { display: grid; gap: 6px; }
 .import-field label { color: var(--import-muted); font-size: 11px; }

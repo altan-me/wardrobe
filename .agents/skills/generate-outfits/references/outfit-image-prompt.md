@@ -1,6 +1,6 @@
 # Outfit image prompt
 
-Use this template with the identity reference first, then the exact wardrobe cutouts in the listed order. Delete optional clauses that do not apply.
+Pass references to `scripts/image-tool.mjs edit` in this exact `--image` order: identity reference first, then the exact wardrobe cutouts in the listed order. Each `--image` is sent to OpenAI as a native image input in order (`Image 1`, `Image 2`, …). Delete optional clauses that do not apply and keep only the references you pass, and renumber `Image N` labels so they match the number of `--image` flags passed (for example, with no outer layer but with shoes, shoes are `Image 4`).
 
 ```text
 Use case: identity-preserve
@@ -32,4 +32,4 @@ Garment fidelity: Preserve every referenced garment precisely: color, material, 
 Avoid: Completely hidden selected garments, invented zippers, buttons, openings or plackets, unnatural layering, extra layers, hats, bags, scarves, jewelry, visible unreferenced undershirts, crossed arms, hands blocking clothing, garment redesign, changed logos or text, cropped feet, extra people, text overlays, watermarks, studio cutout appearance, or synthetic AI polish.
 ```
 
-Use a corrective pass rather than repeating the same prompt when an output fails. Attach the failed output and exact references, name the concrete failure, preserve successful parts, and restate the relevant fidelity or layering constraint.
+Use a corrective pass rather than repeating the same prompt when an output fails. Pass the failed output first (`Image 1`) followed by exact references (`Image 2`…), name the concrete failure, preserve successful parts, and restate the relevant fidelity or layering constraint.

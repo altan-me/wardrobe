@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Plus, Trash, X } from "@phosphor-icons/react";
 import { WardrobeImportFlow } from "./import-flow.jsx";
-import { OptimizedImage } from "./OptimizedImage.jsx";
-
-const STORAGE_KEY = "open-wardrobe-edits-v1";
-const DELETED_STORAGE_KEY = "open-wardrobe-deleted-v1";
 
 const TYPES = [
   { id: "all", label: "All" },
@@ -18,48 +14,6 @@ const TYPES = [
 const TYPE_MAP = Object.fromEntries(TYPES.map((type) => [type.id, type]));
 const TYPE_ORDER = Object.fromEntries(TYPES.slice(1).map((type, index) => [type.id, index]));
 
-
-function readEdits() {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-  } catch {
-    return {};
-  }
-}
-
-
-function persistEdit(item) {
-  const edits = readEdits();
-  edits[item.id] = {
-    name: item.name || "",
-    part: item.part,
-    color: item.color || null,
-    secondaryColor: item.secondaryColor || null,
-    tags: item.tags || [],
-  };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(edits));
-}
-
-function removePersistedEdit(id) {
-  const edits = readEdits();
-  delete edits[id];
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(edits));
-}
-
-function readDeletedItems() {
-  try {
-    const value = JSON.parse(localStorage.getItem(DELETED_STORAGE_KEY) || "[]");
-    return new Set(Array.isArray(value) ? value : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function persistDeletedItem(id) {
-  const deleted = readDeletedItems();
-  deleted.add(id);
-  localStorage.setItem(DELETED_STORAGE_KEY, JSON.stringify([...deleted]));
-}
 
 function rgbToHex(red, green, blue) {
   return `#${[red, green, blue].map((value) => Math.max(0, Math.min(255, value)).toString(16).padStart(2, "0")).join("")}`;
@@ -165,12 +119,7 @@ function GalleryItem({ item, selected, onOpen }) {
       aria-pressed={selected}
       data-testid={`wardrobe-item-${item.id}`}
     >
-      <OptimizedImage
-        src={item.thumbnail || item.image}
-        alt=""
-        sizes="(max-width: 520px) calc(50vw - 16px), (max-width: 860px) calc(33vw - 18px), 180px"
-        breakpoints={[120, 180, 240, 320, 480]}
-      />
+      <img src={item.thumbnail || item.image} alt="" loading="lazy" decoding="async" />
     </button>
   );
 }
@@ -346,7 +295,9 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
   const [draft, setDraft] = useState({ name: item.name || "", part: item.part, color: item.color || "#9a9286", secondaryColor: item.secondaryColor || null, tags: [...(item.tags || [])] });
   const [shaking, setShaking] = useState(false);
   const [closeBlocked, setCloseBlocked] = useState(false);
+  const [saveStatus, setSaveStatus] = useState("");
   const type = TYPE_MAP[item.part]?.singular || "Wardrobe item";
+  useEffect(() => { setSaveStatus(""); }, [item.id]);
   const hasModeledImage = Boolean(item.modeledImage);
   const pieceRotation = useMemo(() => {
     const hash = [...item.id].reduce((total, character) => total + character.charCodeAt(0), 0);
@@ -421,10 +372,14 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
     onClose();
   };
 
-  const saveEditing = () => {
-    onSave({ ...item, ...draft, name: draft.name.trim(), tags: draft.tags.map((tag) => tag.trim()).filter(Boolean) });
+  const saveEditing = async () => {
+    const errorMessage = await onSave({ ...item, ...draft, name: draft.name.trim(), tags: draft.tags.map((tag) => tag.trim()).filter(Boolean) });
+    if (errorMessage) {
+      setSaveStatus(errorMessage);
+      return;
+    }
     setSampling(null);
-    setSampleStatus("Changes saved.");
+    setSaveStatus("Changes saved.");
   };
 
   const handleImageLoad = (event) => {
@@ -452,13 +407,12 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
       className={`viewer-art${hasModeledImage ? " viewer-art-floating" : ""}${sampling ? " sampling" : ""}`}
       style={hasModeledImage ? { "--piece-rotation": pieceRotation } : undefined}
     >
-      <OptimizedImage
+      <img
         ref={imageRef}
         src={item.image}
         alt={`Selected ${type.toLowerCase()}`}
-        sizes="(max-width: 520px) 40vw, 300px"
-        breakpoints={[160, 240, 320, 480, 640]}
-        priority
+        loading="eager"
+        decoding="async"
         onLoad={handleImageLoad}
         onClick={handleImageClick}
       />
@@ -476,14 +430,12 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
 
       {hasModeledImage ? (
         <div className="modeled-hero">
-          <OptimizedImage
+          <img
             className="modeled-hero-photo"
             src={item.modeledImage}
             alt={`${draft.name || type} worn by a model`}
-            sizes="(max-width: 860px) 100vw, 520px"
-            breakpoints={[320, 480, 640, 800, 1040, 1280]}
-            quality={82}
-            priority
+            loading="eager"
+            decoding="async"
           />
           <div className="viewer-heading modeled-heading">
             <div>
@@ -506,7 +458,7 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
       <div className="viewer-details editing">
         <ItemEditor
           draft={draft}
-          setDraft={setDraft}
+          setDraft={(updater) => { setSaveStatus(""); setDraft(updater); }}
           palette={palette}
           sampling={sampling}
           setSampling={setSampling}
@@ -514,6 +466,7 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
         />
 
         {closeBlocked && <p className="unsaved-notice" role="status">Save or cancel changes before closing.</p>}
+        {saveStatus && <p className="unsaved-notice" role="status">{saveStatus}</p>}
 
         <div className="viewer-actions">
           <button className="delete-button" type="button" onClick={() => onDelete(item.id)}>
@@ -545,12 +498,7 @@ export function App() {
         if (!response.ok) throw new Error("Could not load the wardrobe.");
         return response.json();
       })
-      .then((loadedItems) => {
-        const edits = readEdits();
-        const deleted = readDeletedItems();
-        const visibleItems = loadedItems.filter((item) => !deleted.has(item.id));
-        setItems(visibleItems.map((item) => ({ ...item, ...(edits[item.id] || {}) })));
-      })
+      .then(setItems)
       .catch((requestError) => setError(requestError.message))
       .finally(() => setLoading(false));
   }, []);
@@ -573,24 +521,37 @@ export function App() {
     setSelectedId(null);
   };
 
-  const saveItem = (updatedItem) => {
-    setItems((current) => current.map((item) => item.id === updatedItem.id ? updatedItem : item));
-    persistEdit(updatedItem);
+  const saveItem = async (updatedItem) => {
+    try {
+      const response = await fetch(`/api/import/wardrobe/${updatedItem.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: updatedItem.name,
+          part: updatedItem.part,
+          color: updatedItem.color,
+          secondaryColor: updatedItem.secondaryColor,
+          tags: updatedItem.tags,
+        }),
+      });
+      const saved = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(saved.error || "Could not save the item.");
+      setItems((current) => current.map((item) => item.id === saved.id ? saved : item));
+      return "";
+    } catch (requestError) {
+      return requestError.message;
+    }
   };
 
   const deleteItem = async (id) => {
-    if (id.startsWith("import-")) {
-      try {
-        const response = await fetch(`/api/import/wardrobe/${id}`, { method: "DELETE" });
-        if (!response.ok && response.status !== 404) throw new Error("Could not delete the imported item.");
-      } catch (requestError) {
-        setError(requestError.message);
-        return;
-      }
+    try {
+      const response = await fetch(`/api/import/wardrobe/${id}`, { method: "DELETE" });
+      if (!response.ok && response.status !== 404) throw new Error("Could not delete the imported item.");
+    } catch (requestError) {
+      setError(requestError.message);
+      return;
     }
     setItems((current) => current.filter((item) => item.id !== id));
-    removePersistedEdit(id);
-    persistDeletedItem(id);
     setSelectedId(null);
   };
 

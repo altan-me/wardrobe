@@ -17,7 +17,8 @@ Do the workflow end to end after receiving the count. Do not stop after returnin
 
 ## Requirements
 
-- Read and follow the built-in `imagegen` skill before generating images.
+- Generate all modeled outfit images with the repo's bundled CLI `node scripts/image-tool.mjs` (run from the repository root), which calls OpenAI's Images Edit API (`gpt-image-2` by default).
+- Require `OPENAI_API_KEY` in `.env` (the CLI loads `.env` automatically) or the environment before generating any image.
 - Require `data/library.json`, enough tops and bottoms for the requested count, and a local identity reference at `data/model-reference.png` or `WARDROBE_MODEL_REFERENCE`.
 - Keep every source garment and identity image local and unchanged.
 - Never add `data/`, the identity reference, garment images, or generated photos to Git.
@@ -96,9 +97,20 @@ Rotate restrained warm, natural settings across the collection while keeping one
 
 ## 4. Generate every outfit
 
-Create one square 1:1 modeled PNG per outfit with Imagegen. Save working outputs outside `data/` until they pass review. Use the smallest valid set of references for each call and never omit a selected garment.
+Create one square 1:1 modeled PNG per outfit with `scripts/image-tool.mjs edit --size 1024x1024`. Save working outputs outside `data/` until they pass review. Use the smallest valid set of references for each call and never omit a selected garment. Pass `--image` flags in the exact order from step 3 (identity reference first, then top, bottom, optional outer layer, optional shoes/accessory): each `--image` becomes a native OpenAI input image (`Image 1`, `Image 2`, …) in that order. In the filled prompt, keep `Image N` labels matching the `--image` flags you actually pass (e.g. no outer layer means shoes are `Image 4`).
 
-Generate in bounded batches when the collection is large. Track every outfit as `planned`, `generated`, `accepted`, or `failed`; resume only missing or failed IDs.
+```bash
+node scripts/image-tool.mjs edit \
+  --size 1024x1024 \
+  --image "<identity reference>" \
+  --image "<top cutout>" \
+  --image "<bottom cutout>" \
+  [--image "<outer layer cutout>"] \
+  --prompt "<filled outfit prompt>" \
+  --out "$WORK/outfit-work/OUTFIT-ID.png"
+```
+
+Create `$WORK/outfit-work/` first if needed. Generate in bounded batches to avoid OpenAI rate limits (`429`) when the collection is large. Track every outfit as `planned`, `generated`, `accepted`, or `failed`; resume only missing or failed IDs.
 
 ## 5. Verify and correct
 

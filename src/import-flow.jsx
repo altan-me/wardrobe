@@ -67,18 +67,131 @@ function defaultDraft(job) {
   };
 }
 
+const MIN_CROP = 20; // per mille (2% of image edge)
+
+function clampInt(value, min, max) {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function defaultCropBox(job) {
+  const raw = job.metadata?.boundingBox || {};
+  const x = clampInt(Number(raw.x) || 0, 0, 999);
+  const y = clampInt(Number(raw.y) || 0, 0, 999);
+  const width = Math.max(1, Math.min(1000 - x, clampInt(Number(raw.width) || 1000 - x, 1, 1000)));
+  const height = Math.max(1, Math.min(1000 - y, clampInt(Number(raw.height) || 1000 - y, 1, 1000)));
+  return { x, y, width, height };
+}
+
+function CropReviewEditor({ job, box, onChange, busy, onAction }) {
+  const stageRef = useRef(null);
+  const dragRef = useRef(null);
+  const initialBoxRef = useRef(box);
+  const [naturalRatio, setNaturalRatio] = useState(1);
+  const currentBoxRef = useRef(box);
+  currentBoxRef.current = box;
+
+  const startDrag = (event, mode) => {
+    if (busy) return;
+    event.preventDefault();
+    event.stopPropagation();
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
+    dragRef.current = { mode, startX: event.clientX, startY: event.clientY, startBox: currentBoxRef.current };
+  };
+
+  const moveDrag = (event) => {
+    const drag = dragRef.current;
+    if (!drag || !stageRef.current) return;
+    const rect = stageRef.current.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const dx = ((event.clientX - drag.startX) / rect.width) * 1000;
+    const dy = ((event.clientY - drag.startY) / rect.height) * 1000;
+    const { mode, startBox } = drag;
+    if (mode === "move") {
+      onChange({ ...startBox, x: clampInt(startBox.x + dx, 0, 1000 - startBox.width), y: clampInt(startBox.y + dy, 0, 1000 - startBox.height) });
+      return;
+    }
+    let left = startBox.x, top = startBox.y, right = startBox.x + startBox.width, bottom = startBox.y + startBox.height;
+    if (mode.includes("w")) left = clampInt(startBox.x + dx, 0, right - MIN_CROP);
+    if (mode.includes("e")) right = clampInt(startBox.x + startBox.width + dx, left + MIN_CROP, 1000);
+    if (mode.includes("n")) top = clampInt(startBox.y + dy, 0, bottom - MIN_CROP);
+    if (mode.includes("s")) bottom = clampInt(startBox.y + startBox.height + dy, top + MIN_CROP, 1000);
+    onChange({ x: left, y: top, width: right - left, height: bottom - top });
+  };
+
+  const endDrag = () => { dragRef.current = null; };
+
+  const updateField = (field, value) => {
+    const num = Number(value);
+    if (value === "" || !Number.isFinite(num)) return;
+    const v = num * 10;
+    if (field === "x") onChange({ ...box, x: clampInt(v, 0, 1000 - box.width) });
+    if (field === "y") onChange({ ...box, y: clampInt(v, 0, 1000 - box.height) });
+    if (field === "width") onChange({ ...box, width: clampInt(v, MIN_CROP, 1000 - box.x) });
+    if (field === "height") onChange({ ...box, height: clampInt(v, MIN_CROP, 1000 - box.y) });
+  };
+
+  return (
+    <div className="import-cleanup-editor">
+      <p className="import-editor__stage">Adjust crop</p>
+      <p className="import-card__detail">Drag the box (or its corner handles) on the original photo to frame only the complete garment. Use crop saves this exact area and starts garment generation.</p>
+      <div className="crop-editor-grid">
+        <figure className="crop-figure">
+          <div ref={stageRef} className="crop-stage">
+            <img src={job.originalAssetUrl} alt="Original uploaded photo with adjustable crop box" draggable="false" onLoad={(event) => setNaturalRatio(event.currentTarget.naturalWidth / event.currentTarget.naturalHeight || 1)} />
+            <div
+              className="crop-selection"
+              style={{ left: `${box.x / 10}%`, top: `${box.y / 10}%`, width: `${box.width / 10}%`, height: `${box.height / 10}%` }}
+              onPointerDown={(event) => startDrag(event, "move")}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+            >
+              {["nw", "ne", "sw", "se"].map((corner) => (
+                <span
+                  key={corner}
+                  className={`crop-handle crop-handle--${corner}`}
+                  onPointerDown={(event) => startDrag(event, corner)}
+                  onPointerMove={moveDrag}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                />
+              ))}
+            </div>
+          </div>
+          <figcaption className="crop-caption">Original photo — drag inside box to move</figcaption>
+        </figure>
+        <figure className="crop-figure">
+          <div className="crop-preview-box" style={{ aspectRatio: `${(box.width * naturalRatio) / box.height}` }}>
+            <img src={job.originalAssetUrl} alt="Live preview of the selected crop" draggable="false" style={{ width: `${(1000 / box.width) * 100}%`, transform: `translate(${-box.x / 10}%, ${-box.y / 10}%)` }} />
+          </div>
+          <figcaption className="crop-caption">Live crop preview — exact area sent to garment generation</figcaption>
+        </figure>
+      </div>
+      <div className="crop-coords">
+        {[["x", "Left %"], ["y", "Top %"], ["width", "Width %"], ["height", "Height %"]].map(([field, label]) => (
+          <label key={field}>{label}<input type="number" min={field === "width" || field === "height" ? 2 : 0} max={100} step="1" value={Math.round(box[field] / 10)} disabled={busy} onChange={(event) => updateField(field, event.target.value)} /></label>
+        ))}
+      </div>
+      <div className="import-actions">
+        <button className="import-button" disabled={busy} onClick={() => onAction("reject")}><Trash size={14} /> Reject</button>
+        <button className="import-button" disabled={busy} onClick={() => onChange(initialBoxRef.current)}><ArrowCounterClockwise size={14} /> Reset to auto</button>
+        <button className="import-button import-button--primary" disabled={busy} onClick={() => onAction("approve")}><Check size={14} weight="bold" /> Use crop</button>
+      </div>
+    </div>
+  );
+}
+
 function ReviewEditor({ job, stage, draft, setDraft, regenPrompt, setRegenPrompt, busy, onAction }) {
   const asset = job.stages[stage]?.assetUrl;
-  const isCrop = stage === "crop";
   const isGarment = stage === "garment";
   const primaryValid = HEX_COLOR.test(draft.color);
   const secondaryValid = !draft.secondaryColor || HEX_COLOR.test(draft.secondaryColor);
   return (
     <div className="import-editor">
-      <img className="import-editor__preview" src={asset} alt={isCrop ? "Detected item crop" : isGarment ? "Extracted garment" : "Generated modeled look"} />
+      <img className="import-editor__preview" src={asset} alt={isGarment ? "Extracted garment" : "Generated modeled look"} />
       <div className="import-fields">
-        <p className="import-editor__stage">{isCrop ? "Detected item" : isGarment ? "Garment image" : "Modeled image"}</p>
-        {isCrop ? <p className="import-card__detail">Check that this crop contains the complete intended item. Approving it starts the clean garment-image generation.</p> : isGarment ? (
+        <p className="import-editor__stage">{isGarment ? "Garment image" : "Modeled image"}</p>
+        {isGarment ? (
           <>
             <div className="import-field"><label htmlFor={`name-${job.id}`}>Name</label><input id={`name-${job.id}`} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></div>
             <div className="import-field"><label htmlFor={`part-${job.id}`}>Category</label><select id={`part-${job.id}`} value={draft.part} onChange={(event) => setDraft({ ...draft, part: event.target.value })}>{PARTS.map(([id, label]) => <option value={id} key={id}>{label}</option>)}</select></div>
@@ -87,14 +200,14 @@ function ReviewEditor({ job, stage, draft, setDraft, regenPrompt, setRegenPrompt
             <div className="import-field"><label htmlFor={`tags-${job.id}`}>Details</label><input id={`tags-${job.id}`} value={draft.tags} placeholder="casual, cotton, striped" onChange={(event) => setDraft({ ...draft, tags: event.target.value })} /></div>
           </>
         ) : <p className="import-card__detail">Approve this editorial image to attach it to the new wardrobe piece, or regenerate it with a more specific direction.</p>}
-        {!isCrop && <div className="import-field import-regenerate-field">
+        <div className="import-field import-regenerate-field">
           <label htmlFor={`regenerate-${job.id}-${stage}`}>Regeneration direction <span>optional</span></label>
           <textarea id={`regenerate-${job.id}-${stage}`} rows="3" value={regenPrompt} onChange={(event) => setRegenPrompt(event.target.value)} placeholder={isGarment ? "Example: preserve the original zipper and remove the retail tag" : "Example: use a quiet evening street and show the full garment"} />
-        </div>}
+        </div>
         <div className="import-actions">
           <button className="import-button" disabled={busy} onClick={() => onAction("reject")}><Trash size={14} /> Reject</button>
-          {!isCrop && <button className="import-button" disabled={busy} onClick={() => onAction("regenerate", regenPrompt)}><ArrowCounterClockwise size={14} /> Regenerate</button>}
-          <button className="import-button import-button--primary" disabled={busy || (isGarment && (!draft.name.trim() || !primaryValid || !secondaryValid))} onClick={() => onAction("approve")}><Check size={14} weight="bold" /> {isCrop ? "Use crop" : "Approve"}</button>
+          <button className="import-button" disabled={busy} onClick={() => onAction("regenerate", regenPrompt)}><ArrowCounterClockwise size={14} /> Regenerate</button>
+          <button className="import-button import-button--primary" disabled={busy || (isGarment && (!draft.name.trim() || !primaryValid || !secondaryValid))} onClick={() => onAction("approve")}><Check size={14} weight="bold" /> Approve</button>
         </div>
       </div>
     </div>
@@ -137,6 +250,7 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved }) {
   const inputRef = useRef(null);
   const [jobs, setJobs] = useState([]);
   const [drafts, setDrafts] = useState({});
+  const [cropBoxes, setCropBoxes] = useState({});
   const [regenerationPrompts, setRegenerationPrompts] = useState({});
   const [cleanupTolerances, setCleanupTolerances] = useState({});
   const [dragging, setDragging] = useState(false);
@@ -215,6 +329,11 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved }) {
         const garmentPath = `/api/import/library/import-${job.id}-garment.png`;
         onGarmentApproved?.({ id: `import-${job.id}`, ...metadata, image: garmentPath, thumbnail: garmentPath, modeledImage: null, palette: [metadata.color, metadata.secondaryColor].filter(Boolean), importJobId: job.id });
         setJobs((current) => current.map((item) => item.id === job.id ? updated : item));
+      } else if (stage === "crop" && action === "approve") {
+        const boundingBox = cropBoxes[job.id] || defaultCropBox(job);
+        await api(`${API}/${job.id}/crop`, { method: "PATCH", body: JSON.stringify({ boundingBox }) });
+        const updated = await api(`${API}/${job.id}/stages/crop/approve`, { method: "POST" });
+        setJobs((current) => current.map((item) => item.id === job.id ? updated : item));
       } else {
         const updated = await api(`${API}/${job.id}/stages/${stage}/${action}`, { method: "POST", body: action === "regenerate" ? JSON.stringify({ prompt }) : undefined });
         const removeFromQueue = action === "reject" || (stage === "modeled" && action === "approve");
@@ -278,10 +397,10 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved }) {
       <div className="import-popover-backdrop" data-open={open} onMouseDown={(event) => event.target === event.currentTarget && setOpen(false)}>
         <section className="import-popover" role="dialog" aria-modal="true" aria-labelledby="import-title">
           <header className="import-popover__header"><div><p className="import-popover__eyebrow">Wardrobe import</p><h2 className="import-popover__title" id="import-title">{readyCount ? `${readyCount} ready for review` : activeStatus?.tone === "error" ? "Import needs attention" : jobs.length ? "Preparing new pieces" : notice?.text || "Add to your wardrobe"}</h2></div><button className="import-icon-button" type="button" onClick={() => setOpen(false)} aria-label="Close import progress"><X size={20} /></button></header>
-          {!jobs.length ? setupRequired ? <div className="import-drop-target import-setup-warning"><WarningCircle size={30} /><h2>Setup required</h2><p>Add your OpenAI API key to <code>.env</code> and a PNG reference photo of yourself at <code>{setup.modelReference || "data/model-reference.png"}</code>, then restart the app.</p></div> : <div className="import-drop-target"><UploadSimple size={28} /><h2>{notice ? "Try another image" : "Choose or paste an image"}</h2><p>{notice?.detail || "We’ll isolate each clothing item, suggest its details, and hold everything for your approval."}</p><button className="import-button import-button--primary" disabled={!setup?.ready} onClick={() => { setNotice(null); inputRef.current?.click(); }}>Choose images</button></div> : (
+          {!jobs.length ? setupRequired ? <div className="import-drop-target import-setup-warning"><WarningCircle size={30} /><h2>Setup required</h2><p>Add your Mistral API key (<code>MISTRAL_API_KEY</code>, for detection) and OpenAI API key (<code>OPENAI_API_KEY</code>, for image generation) to <code>.env</code> and a PNG reference photo of yourself at <code>{setup.modelReference || "data/model-reference.png"}</code>, then restart the app.</p></div> : <div className="import-drop-target"><UploadSimple size={28} /><h2>{notice ? "Try another image" : "Choose or paste an image"}</h2><p>{notice?.detail || "We’ll isolate each clothing item, suggest its details, and hold everything for your approval."}</p><button className="import-button import-button--primary" disabled={!setup?.ready} onClick={() => { setNotice(null); inputRef.current?.click(); }}>Choose images</button></div> : (
             <>
               <div className={`import-progress${activeStatus?.tone !== "processing" ? " is-reviewing" : progress < 100 ? " is-indeterminate" : ""}`}><div className="import-progress__meta"><span>{activeStatus?.text}</span><span>{jobs.length} {jobs.length === 1 ? "item" : "items"}</span></div>{activeStatus?.tone === "processing" && <div className="import-progress__track"><div className="import-progress__bar" style={{ "--import-progress": `${progress}%` }} /></div>}</div>
-              {reviewJob && reviewStage ? <ReviewEditor job={reviewJob} stage={reviewStage} draft={drafts[reviewJob.id] || defaultDraft(reviewJob)} setDraft={(draft) => setDrafts((current) => ({ ...current, [reviewJob.id]: draft }))} regenPrompt={regenerationPrompts[`${reviewJob.id}:${reviewStage}`] || ""} setRegenPrompt={(prompt) => setRegenerationPrompts((current) => ({ ...current, [`${reviewJob.id}:${reviewStage}`]: prompt }))} busy={busyId === reviewJob.id} onAction={(action, prompt) => perform(reviewJob, reviewStage, action, prompt)} /> : reviewJob && hasCleanupFailure(reviewJob) ? <CleanupEditor job={reviewJob} tolerance={cleanupTolerances[reviewJob.id] ?? reviewJob.stages.garment.cleanupTolerance ?? 46} setTolerance={(tolerance) => setCleanupTolerances((current) => ({ ...current, [reviewJob.id]: tolerance }))} busy={busyId === reviewJob.id} onPreview={(tolerance) => performCleanup(reviewJob, "preview", tolerance)} onAccept={() => performCleanup(reviewJob, "accept")} /> : null}
+              {reviewJob && reviewStage === "crop" ? <CropReviewEditor key={reviewJob.id} job={reviewJob} box={cropBoxes[reviewJob.id] || defaultCropBox(reviewJob)} onChange={(box) => setCropBoxes((current) => ({ ...current, [reviewJob.id]: box }))} busy={busyId === reviewJob.id} onAction={(action) => perform(reviewJob, "crop", action)} /> : reviewJob && reviewStage ? <ReviewEditor job={reviewJob} stage={reviewStage} draft={drafts[reviewJob.id] || defaultDraft(reviewJob)} setDraft={(draft) => setDrafts((current) => ({ ...current, [reviewJob.id]: draft }))} regenPrompt={regenerationPrompts[`${reviewJob.id}:${reviewStage}`] || ""} setRegenPrompt={(prompt) => setRegenerationPrompts((current) => ({ ...current, [`${reviewJob.id}:${reviewStage}`]: prompt }))} busy={busyId === reviewJob.id} onAction={(action, prompt) => perform(reviewJob, reviewStage, action, prompt)} /> : reviewJob && hasCleanupFailure(reviewJob) ? <CleanupEditor job={reviewJob} tolerance={cleanupTolerances[reviewJob.id] ?? reviewJob.stages.garment.cleanupTolerance ?? 46} setTolerance={(tolerance) => setCleanupTolerances((current) => ({ ...current, [reviewJob.id]: tolerance }))} busy={busyId === reviewJob.id} onPreview={(tolerance) => performCleanup(reviewJob, "preview", tolerance)} onAccept={() => performCleanup(reviewJob, "accept")} /> : null}
               <div className="import-card-list">{jobs.map((job) => { const status = deriveStatus(job); const itemName = drafts[job.id]?.name || job.metadata?.name || "New piece"; const failedStage = job.stages?.garment?.status === "failed" ? "garment" : job.stages?.modeled?.status === "failed" ? "modeled" : null; return <article className={`import-card is-${status.tone}${reviewJob?.id === job.id ? " is-selected" : ""}`} key={job.id}><img className="import-card__image" src={job.stages?.garment?.assetUrl || job.stages?.garment?.failedAssetUrl || job.stages?.crop?.assetUrl || job.originalAssetUrl} alt="" /><div className="import-card__body"><h3 className="import-card__title">{itemName}</h3><p className="import-card__detail import-card__detail--status" data-tone={status.tone}>{status.tone === "error" ? status.detail : status.text}</p></div><div className="import-card__actions">{status.tone === "ready" && <button className="import-icon-button" onClick={() => { setSelectedReviewId(job.id); setOpen(true); }} aria-label={`Review ${itemName}`}><Check size={17} /></button>}{failedStage && <button className="import-button import-card__retry" disabled={busyId === job.id} onClick={() => perform(job, failedStage, "regenerate", "")}><ArrowCounterClockwise size={14} /> Retry</button>}<button className="import-icon-button import-card__delete" disabled={busyId === job.id} onClick={() => deleteJob(job)} aria-label={`Delete ${itemName} from import queue`}><Trash size={16} /></button></div></article>; })}</div>
               <div className="import-actions"><button className="import-button" onClick={() => inputRef.current?.click()}><Plus size={14} /> Add another</button></div>
             </>
