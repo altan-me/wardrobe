@@ -5,7 +5,7 @@
 Your clothes, detected with Mistral vision and extracted and styled with OpenAI `gpt-image`.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-191919?style=flat-square)](LICENSE)
-[![Node 22+](https://img.shields.io/badge/node-22%2B-191919?style=flat-square)](package.json)
+[![Node 26 LTS+](https://img.shields.io/badge/node-26%20LTS%2B-191919?style=flat-square)](package.json)
 
 [See the original post →](https://x.com/thijs/status/2076812846793650485)
 
@@ -102,7 +102,7 @@ npm start   # serves http://localhost:3000 (loopback-only by default; override w
 
 [`.github/workflows/container.yml`](.github/workflows/container.yml) builds and publishes an ultra-minimal container image to GitHub Container Registry (`ghcr.io/<owner>/wardrobe`):
 
-- **Base image:** [`gcr.io/distroless/nodejs26-debian13:nonroot`](https://github.com/googlecontainertools/distroless) — Node 26 on Debian 13 (distroless's current maintained line), runs as non-root UID `65532`, contains no shell, no package manager, and no npm.
+- **Base image:** [`gcr.io/distroless/nodejs26-debian13:nonroot`](https://github.com/googlecontainertools/distroless) — Node 26 LTS on Debian 13 (distroless's current maintained line), runs as non-root UID `65532`, contains no shell, no package manager, and no npm.
 - **What's inside:** Only the built frontend `dist/`, four `.mjs` server files (`server.mjs` plus `import-job-api.mjs`, `mistral-api.mjs`, `openai-image.mjs`), and an isolated production `node_modules` containing **only `sharp`** (~20 MB — no Vite, React, or build tooling). Secrets (`.env`) and personal data (`data/`) are excluded via `.dockerignore` and are never copied into the image.
 - **Triggers:**
   - Push to `main` → pushes `:latest`, `:<branch>`, and `:sha-<short>` tags.

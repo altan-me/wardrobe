@@ -45,11 +45,32 @@ test("analyzeGarments defaults to mistral-large-4 with high reasoning and suppor
   assert.equal(bodies[0].model, "mistral-large-4");
   assert.equal(bodies[0].reasoning_effort, "high");
   assert.equal(bodies[0].temperature, undefined);
-  assert.equal(bodies[0].max_tokens, 6000);
+  assert.equal(bodies[0].max_tokens, 16000);
   assert.equal(result[0].name, "Jacket");
 
   await analyzeGarments({ key: "k", image, reasoningEffort: "low" });
   assert.equal(bodies[1].reasoning_effort, "low");
+});
+
+test("analyzeGarments retries once with lower reasoning when output is truncated or invalid", async (t) => {
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    if (bodies.length === 1) {
+      return new Response(JSON.stringify({
+        choices: [{ finish_reason: "length", message: { content: [{ type: "text", text: '{"items":[{"name":"Jacket","part":' }] } }],
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({
+      choices: [{ finish_reason: "stop", message: { content: '```json\n{"items":[{"name":"Coat","part":"wholebody_up","color":"#111111","secondaryColor":null,"tags":[],"boundingBox":{"x":0,"y":0,"width":500,"height":500}}]}\n```' } }],
+    }), { status: 200 });
+  });
+  const result = await analyzeGarments({ key: "k", model: "mistral-large-4", image: await solidPng(10, 10, { r: 1, g: 1, b: 1 }) });
+  assert.equal(bodies.length, 2, "one retry after truncated JSON");
+  assert.equal(bodies[0].reasoning_effort, "high");
+  assert.equal(bodies[1].reasoning_effort, "low");
+  assert.equal(bodies[1].max_tokens, 16000);
+  assert.equal(result[0].name, "Coat");
 });
 
 test("analyzeGarments handles chunk content and omits reasoning_effort for non-small models", async (t) => {

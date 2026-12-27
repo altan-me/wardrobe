@@ -235,6 +235,13 @@
 .import-card.is-rejected { opacity: 0.55; }
 .import-card.is-selected { border-color: rgba(36, 35, 31, 0.48); background: rgba(255, 255, 255, 0.7); }
 
+.import-analyzing { display: grid; place-items: center; gap: 12px; padding: 20px 16px; text-align: center; color: var(--import-ink); }
+.import-analyzing__previews { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 100%; }
+.import-analyzing__previews img { width: 96px; height: 112px; object-fit: contain; padding: 6px; border: 1px solid var(--import-line); border-radius: 12px; background: var(--import-ivory); }
+.import-analyzing h2 { margin: 2px 0 0; color: var(--import-ink); font: 500 22px/1.15 "Instrument Sans", sans-serif; letter-spacing: -.02em; }
+.import-analyzing p { max-width: 46ch; margin: 0; color: var(--import-muted); font-size: 13px; line-height: 1.45; }
+.import-upload-banner { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--import-line); border-radius: 12px; background: var(--import-ivory); color: var(--import-ink); font-size: 12px; }
+
 .import-editor { display: grid; grid-template-columns: minmax(140px, 0.8fr) minmax(0, 1.2fr); gap: 20px; }
 .import-editor__preview { display: block; width: 100%; max-height: 360px; object-fit: contain; background: var(--import-ivory); border-radius: 16px; }
 .preview-zoom-button { position: relative; display: block; width: 100%; margin: 0; padding: 0; border: 0; background: transparent; cursor: zoom-in; border-radius: 16px; }

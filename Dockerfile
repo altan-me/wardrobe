@@ -19,7 +19,7 @@ RUN node -e 'const fs=require("node:fs");const version=JSON.parse(fs.readFileSyn
   && cd /prod && npm install --omit=dev --no-audit --no-fund \
   && install -d -o 65532 -g 65532 /prod/data
 
-# Stage 3: Ultra-minimal distroless runtime — Node 26 on Debian 13, non-root (UID 65532), no shell, no npm.
+# Stage 3: Ultra-minimal distroless runtime — Node 26 LTS on Debian 13, non-root (UID 65532), no shell, no npm.
 FROM gcr.io/distroless/nodejs26-debian13:nonroot
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 HOST=0.0.0.0
