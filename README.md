@@ -63,6 +63,7 @@ All settings live in `.env` (never committed; restart `npm run dev` after editin
 | `MISTRAL_API_BASE_URL` / `OPENAI_API_BASE_URL` | Official API URLs | Optional custom endpoint overrides |
 
 **Privacy & cost notes:**
+- **Keep the server local-only unless you add authentication.** The API has no built-in login — it is designed for loopback (`127.0.0.1`). Never expose its port directly to the internet or LAN, and never put it behind a public reverse proxy that sets `Host: localhost` without requiring authentication at the proxy (Basic Auth, OAuth, Cloudflare Access, or Tailscale) — otherwise anyone reaching it could read your reference/uploaded photos and spend your OpenAI and Mistral credits. Keep Docker mapped to `-p 127.0.0.1:3000:3000` (not `-p 3000:3000`).
 - "Local-first" means **stored locally on your machine** (`data/` and `.env` are gitignored), not offline: photos are sent to Mistral for analysis and OpenAI for image generation.
 - Vision analysis costs fractions of a cent per photo; image generation is the main cost and scales with `OPENAI_IMAGE_QUALITY` and regenerations.
 
@@ -106,7 +107,7 @@ docker run -d --name wardrobe \
 
 Open [http://localhost:3000](http://localhost:3000) and **upload your model reference photo in the web UI** when prompted — it is saved to `/app/data/model-reference.png` inside the `wardrobe-data` volume, so it persists across container restarts and updates. Notes:
 - If you prefer to mount `model-reference.png` read-only from the host instead, add `-v "$PWD/data/model-reference.png:/app/data/model-reference.png:ro"` (Web UI upload/replace is then disabled by the read-only mount). If you mount a whole host folder to `/app/data`, run `chown -R 65532:65532 ./data` on Linux first so the non-root container user can write to it.
-- Keep `-p 127.0.0.1:3000:3000` so it stays loopback-only; the API enforces localhost `Host`/`Origin` headers. For remote access behind a reverse proxy, have the proxy set `Host: localhost`.
+- Keep `-p 127.0.0.1:3000:3000` so it stays loopback-only; the API enforces localhost `Host`/`Origin` headers and is not a substitute for login. Only expose it remotely via a reverse proxy that **requires authentication** (e.g. Tailscale, Basic Auth, OAuth, or Cloudflare Access) and sets `Host: localhost`.
 
 ## License
 
