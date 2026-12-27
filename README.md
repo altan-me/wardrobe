@@ -59,6 +59,7 @@ If you are setting up Wardrobe for a user, ask how they want to import their clo
 - Generates modeled editorial previews with **OpenAI `gpt-image`** native multi-image edits (person as `Image 1`, garment as `Image 2`, `1536x1024`)
 - Keeps originals, jobs, generated images, and the JSON database local in `data/`
 - Supports drag, drop, paste, editing, review, regeneration, and approval
+- Two UI color themes in the top-right hamburger menu: **Default** (original warm paper look, default) and **Soft pink** (soft pink palette, saved per browser)
 
 ## Outfit ideas
 

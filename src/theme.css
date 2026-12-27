@@ -1,0 +1,142 @@
+/* Hamburger menu in header (theme options live inside it). */
+.gallery-meta-row { flex-wrap: wrap; }
+
+.header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+.header-menu-wrap { position: relative; }
+
+.header-menu-button {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+.header-menu-button:hover,
+.header-menu-button.open { background: color-mix(in srgb, var(--ink) 8%, var(--paper)); border-color: var(--ink); }
+.header-menu-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.header-menu-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: 208px;
+  display: grid;
+  gap: 3px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--ink) 14%, transparent);
+}
+
+.header-menu-label { margin: 4px 8px 5px; color: var(--muted); font-size: 10px; font-weight: 560; letter-spacing: .09em; text-transform: uppercase; }
+
+.header-menu-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.header-menu-option:hover,
+.header-menu-option:focus-visible { background: color-mix(in srgb, var(--ink) 7%, transparent); outline: none; }
+.header-menu-option.active { background: color-mix(in srgb, var(--ink) 9%, transparent); font-weight: 560; }
+.header-menu-option-label { flex: 1; }
+
+.theme-swatch { flex: 0 0 auto; width: 13px; height: 13px; border: 1px solid rgba(0, 0, 0, .16); border-radius: 50%; }
+
+/* Soft cute pink theme — default theme keeps all base rules untouched. */
+:root[data-theme="pink"] {
+  --paper: #fff5f8;
+  --ink: #452435;
+  --muted: #86586e;
+  --line: #f2d1e0;
+  --accent: #c22f72;
+
+  --import-ivory: #fff5f8;
+  --import-paper: #fffcfe;
+  --import-ink: #452435;
+  --import-muted: #86586e;
+  --import-line: rgba(194, 47, 114, 0.17);
+  --import-shadow: 0 18px 55px rgba(194, 47, 114, 0.16);
+}
+
+:root[data-theme="pink"] body { background: var(--paper); }
+
+/* Rounded pill category navigation with no harsh dividers. */
+:root[data-theme="pink"] .category-nav {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.65);
+  padding: 3px;
+}
+:root[data-theme="pink"] .category-nav button,
+:root[data-theme="pink"] .category-nav button:first-child,
+:root[data-theme="pink"] .category-nav button:last-child {
+  min-height: 36px;
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 16px;
+}
+:root[data-theme="pink"] .category-nav button:hover,
+:root[data-theme="pink"] .category-nav button:focus-visible { background: rgba(194, 47, 114, .1); }
+:root[data-theme="pink"] .category-nav button.active { background: var(--ink); color: var(--paper); }
+
+/* Images stay transparent on the pink theme background (same as Default), no card boxes around them. */
+:root[data-theme="pink"] .gallery-item,
+:root[data-theme="pink"] .gallery-item:hover,
+:root[data-theme="pink"] .gallery-item.selected,
+:root[data-theme="pink"] .gallery-grid.is-picking .gallery-item.selected {
+  background: transparent;
+}
+:root[data-theme="pink"] .gallery-item.selected { border-color: var(--accent); }
+
+:root[data-theme="pink"] .outfit-card__media { background: var(--paper); }
+:root[data-theme="pink"] .outfit-card__photo { object-fit: cover; }
+:root[data-theme="pink"] .outfit-selection-bar { border-color: var(--line); border-radius: 18px; background: rgba(255, 255, 255, .7); }
+:root[data-theme="pink"] .outfit-viewer-photo,
+:root[data-theme="pink"] .outfit-viewer-preview-empty .outfit-collage--large { border-radius: 18px; background: var(--import-ivory); }
+
+:root[data-theme="pink"] .primary-button { border-radius: 999px; border-color: var(--accent); background: var(--accent); color: #ffffff; }
+:root[data-theme="pink"] .primary-button:hover,
+:root[data-theme="pink"] .primary-button:focus-visible { border-color: var(--ink); background: var(--ink); color: #ffffff; }
+:root[data-theme="pink"] .secondary-button { border-radius: 999px; border-color: var(--line); }
+:root[data-theme="pink"] .create-outfit-button { border-color: var(--accent); color: var(--accent); }
+:root[data-theme="pink"] .create-outfit-button:hover,
+:root[data-theme="pink"] .create-outfit-button:focus-visible { background: var(--accent); color: #ffffff; }
+:root[data-theme="pink"] .create-outfit-button:disabled { border-color: var(--line); color: var(--muted); background: transparent; }
+
+:root[data-theme="pink"] .field input,
+:root[data-theme="pink"] .field select { border-radius: 12px; border-color: var(--line); }
+
+/* Warm ivory tints swapped for blush tints. */
+:root[data-theme="pink"] .viewer-overlay { background: rgba(69, 36, 53, .22); }
+:root[data-theme="pink"] .viewer { box-shadow: -18px 0 50px rgba(69, 36, 53, .12); }
+:root[data-theme="pink"] .modeled-heading,
+:root[data-theme="pink"] .has-modeled-image .viewer-icon-close { background: rgba(255, 245, 248, .9); }
+
+:root[data-theme="pink"] .import-drop-overlay { background: rgba(255, 245, 248, .88); }
+:root[data-theme="pink"] .import-drop-target { border-color: rgba(194, 47, 114, .38); background: rgba(255, 252, 254, .8); }
+:root[data-theme="pink"] .import-drop-target.is-over { background: #ffeaf3; }
+:root[data-theme="pink"] .import-popover .import-icon-button:hover,
+:root[data-theme="pink"] .import-popover .import-icon-button:focus-visible { background: rgba(194, 47, 114, .1); }
+:root[data-theme="pink"] .import-card.is-selected { border-color: rgba(194, 47, 114, .45); background: rgba(255, 255, 255, .85); }
+:root[data-theme="pink"] .import-cleanup-comparison figure {
+  background-color: var(--import-ivory);
+  background-image: linear-gradient(45deg, rgba(194, 47, 114, .05) 25%, transparent 25%), linear-gradient(-45deg, rgba(194, 47, 114, .05) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(194, 47, 114, .05) 75%), linear-gradient(-45deg, transparent 75%, rgba(194, 47, 114, .05) 75%);
+}
+:root[data-theme="pink"] .import-cleanup-comparison figcaption { background: rgba(255, 234, 243, .95); }
+:root[data-theme="pink"] .crop-preview-box { background: var(--import-ivory); }

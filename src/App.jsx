@@ -1,7 +1,64 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Plus, Trash, X } from "@phosphor-icons/react";
+import { Check, List, Plus, Trash, X } from "@phosphor-icons/react";
 import { WardrobeImportFlow } from "./import-flow.jsx";
 import { OutfitGalleryItem, OutfitSelectionBar, OutfitViewer } from "./outfits.jsx";
+import { applyTheme, readInitialTheme, THEMES } from "./theme.js";
+
+function HeaderMenu({ theme, onThemeChange }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  const buttonRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (event) => { if (!wrapRef.current?.contains(event.target)) setOpen(false); };
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div className="header-menu-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        className={`header-menu-button${open ? " open" : ""}`}
+        onClick={() => setOpen((current) => !current)}
+        aria-label={open ? "Close menu" : "Open menu"}
+        aria-expanded={open}
+        aria-controls="header-appearance-menu"
+      >
+        {open ? <X size={20} weight="regular" aria-hidden="true" /> : <List size={20} weight="regular" aria-hidden="true" />}
+      </button>
+      {open && (
+        <div className="header-menu-popover" id="header-appearance-menu" role="group" aria-label="Theme">
+          <p className="header-menu-label">Theme</p>
+          {Object.entries(THEMES).map(([id, option]) => (
+            <button
+              key={id}
+              type="button"
+              className={`header-menu-option${theme === id ? " active" : ""}`}
+              aria-pressed={theme === id}
+              onClick={() => { onThemeChange(id); setOpen(false); buttonRef.current?.focus(); }}
+            >
+              <span className="theme-swatch" style={{ background: option.swatch }} aria-hidden="true" />
+              <span className="header-menu-option-label">{option.label === "Pink" ? "Soft pink" : option.label}</span>
+              {theme === id && <Check size={14} weight="bold" aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const TYPES = [
   { id: "all", label: "All" },
@@ -501,6 +558,9 @@ export function App() {
   const [outfitSaving, setOutfitSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [theme, setTheme] = useState(readInitialTheme);
+
+  useEffect(() => { applyTheme(theme); }, [theme]);
 
   useEffect(() => {
     fetch("/api/import/wardrobe", { cache: "no-store" })
@@ -705,7 +765,10 @@ export function App() {
         <header className="gallery-header">
           <div className="gallery-meta-row">
             <p className="piece-count">{showingOutfits ? `${outfits.length} ${outfits.length === 1 ? "outfit" : "outfits"}` : `${items.length} ${items.length === 1 ? "piece" : "pieces"}`}</p>
-            <button type="button" className="create-outfit-button" onClick={startSelecting} disabled={selecting || !items.length}>Create outfit</button>
+            <div className="header-actions">
+              <button type="button" className="create-outfit-button" onClick={startSelecting} disabled={selecting || !items.length}>Create outfit</button>
+              <HeaderMenu theme={theme} onThemeChange={setTheme} />
+            </div>
           </div>
           <nav className="category-nav" aria-label="Filter wardrobe by item type">
             {NAV_TYPES.map((type) => (

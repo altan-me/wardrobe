@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowCounterClockwise, Check, Plus, SpinnerGap, Trash, UploadSimple, WarningCircle, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, Check, MagnifyingGlassPlus, Plus, SpinnerGap, Trash, UploadSimple, WarningCircle, X } from "@phosphor-icons/react";
 import "./import-flow.css";
 
 const API = "/api/import/jobs";
@@ -181,14 +181,43 @@ function CropReviewEditor({ job, box, onChange, busy, onAction }) {
   );
 }
 
-function ReviewEditor({ job, stage, draft, setDraft, regenPrompt, setRegenPrompt, busy, onAction }) {
+function ImageLightbox({ src, alt, onClose }) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        onCloseRef.current();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    document.body.classList.add("viewer-open");
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.body.classList.remove("viewer-open");
+    };
+  }, []);
+
+  return (
+    <div className="image-lightbox" role="dialog" aria-modal="true" aria-label={`Enlarged image: ${alt}`} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }} onClick={(event) => event.stopPropagation()}>
+      <button type="button" className="image-lightbox__close" onClick={onClose} aria-label="Close enlarged image" autoFocus><X size={24} weight="light" aria-hidden="true" /></button>
+      <img className="image-lightbox__img" src={src} alt={alt} />
+    </div>
+  );
+}
+
+function ReviewEditor({ job, stage, draft, setDraft, regenPrompt, setRegenPrompt, busy, onAction, onZoom }) {
   const asset = job.stages[stage]?.assetUrl;
   const isGarment = stage === "garment";
   const primaryValid = HEX_COLOR.test(draft.color);
   const secondaryValid = !draft.secondaryColor || HEX_COLOR.test(draft.secondaryColor);
   return (
     <div className="import-editor">
-      <img className="import-editor__preview" src={asset} alt={isGarment ? "Extracted garment" : "Generated modeled look"} />
+      <button type="button" className="preview-zoom-button" onClick={() => onZoom(asset, isGarment ? "Extracted garment" : "Generated modeled look")} aria-label={isGarment ? "Enlarge garment image" : "Enlarge modeled image"} title="Click to enlarge">
+        <img className="import-editor__preview" src={asset} alt={isGarment ? "Extracted garment" : "Generated modeled look"} />
+        <span className="preview-zoom-hint"><MagnifyingGlassPlus size={13} aria-hidden="true" /> Click to enlarge</span>
+      </button>
       <div className="import-fields">
         <p className="import-editor__stage">{isGarment ? "Garment image" : "Modeled image"}</p>
         {isGarment ? (
@@ -255,6 +284,7 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved }) {
   const [cleanupTolerances, setCleanupTolerances] = useState({});
   const [dragging, setDragging] = useState(false);
   const [open, setOpen] = useState(false);
+  const [lightbox, setLightbox] = useState(null);
   const [selectedReviewId, setSelectedReviewId] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState("");
@@ -400,7 +430,7 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved }) {
           {!jobs.length ? setupRequired ? <div className="import-drop-target import-setup-warning"><WarningCircle size={30} /><h2>Setup required</h2><p>Add your Mistral API key (<code>MISTRAL_API_KEY</code>, for detection) and OpenAI API key (<code>OPENAI_API_KEY</code>, for image generation) to <code>.env</code> and a PNG reference photo of yourself at <code>{setup.modelReference || "data/model-reference.png"}</code>, then restart the app.</p></div> : <div className="import-drop-target"><UploadSimple size={28} /><h2>{notice ? "Try another image" : "Choose or paste an image"}</h2><p>{notice?.detail || "We’ll isolate each clothing item, suggest its details, and hold everything for your approval."}</p><button className="import-button import-button--primary" disabled={!setup?.ready} onClick={() => { setNotice(null); inputRef.current?.click(); }}>Choose images</button></div> : (
             <>
               <div className={`import-progress${activeStatus?.tone !== "processing" ? " is-reviewing" : progress < 100 ? " is-indeterminate" : ""}`}><div className="import-progress__meta"><span>{activeStatus?.text}</span><span>{jobs.length} {jobs.length === 1 ? "item" : "items"}</span></div>{activeStatus?.tone === "processing" && <div className="import-progress__track"><div className="import-progress__bar" style={{ "--import-progress": `${progress}%` }} /></div>}</div>
-              {reviewJob && reviewStage === "crop" ? <CropReviewEditor key={reviewJob.id} job={reviewJob} box={cropBoxes[reviewJob.id] || defaultCropBox(reviewJob)} onChange={(box) => setCropBoxes((current) => ({ ...current, [reviewJob.id]: box }))} busy={busyId === reviewJob.id} onAction={(action) => perform(reviewJob, "crop", action)} /> : reviewJob && reviewStage ? <ReviewEditor job={reviewJob} stage={reviewStage} draft={drafts[reviewJob.id] || defaultDraft(reviewJob)} setDraft={(draft) => setDrafts((current) => ({ ...current, [reviewJob.id]: draft }))} regenPrompt={regenerationPrompts[`${reviewJob.id}:${reviewStage}`] || ""} setRegenPrompt={(prompt) => setRegenerationPrompts((current) => ({ ...current, [`${reviewJob.id}:${reviewStage}`]: prompt }))} busy={busyId === reviewJob.id} onAction={(action, prompt) => perform(reviewJob, reviewStage, action, prompt)} /> : reviewJob && hasCleanupFailure(reviewJob) ? <CleanupEditor job={reviewJob} tolerance={cleanupTolerances[reviewJob.id] ?? reviewJob.stages.garment.cleanupTolerance ?? 46} setTolerance={(tolerance) => setCleanupTolerances((current) => ({ ...current, [reviewJob.id]: tolerance }))} busy={busyId === reviewJob.id} onPreview={(tolerance) => performCleanup(reviewJob, "preview", tolerance)} onAccept={() => performCleanup(reviewJob, "accept")} /> : null}
+              {reviewJob && reviewStage === "crop" ? <CropReviewEditor key={reviewJob.id} job={reviewJob} box={cropBoxes[reviewJob.id] || defaultCropBox(reviewJob)} onChange={(box) => setCropBoxes((current) => ({ ...current, [reviewJob.id]: box }))} busy={busyId === reviewJob.id} onAction={(action) => perform(reviewJob, "crop", action)} /> : reviewJob && reviewStage ? <ReviewEditor job={reviewJob} stage={reviewStage} draft={drafts[reviewJob.id] || defaultDraft(reviewJob)} setDraft={(draft) => setDrafts((current) => ({ ...current, [reviewJob.id]: draft }))} regenPrompt={regenerationPrompts[`${reviewJob.id}:${reviewStage}`] || ""} setRegenPrompt={(prompt) => setRegenerationPrompts((current) => ({ ...current, [`${reviewJob.id}:${reviewStage}`]: prompt }))} busy={busyId === reviewJob.id} onAction={(action, prompt) => perform(reviewJob, reviewStage, action, prompt)} onZoom={(src, alt) => setLightbox({ src, alt })} /> : reviewJob && hasCleanupFailure(reviewJob) ? <CleanupEditor job={reviewJob} tolerance={cleanupTolerances[reviewJob.id] ?? reviewJob.stages.garment.cleanupTolerance ?? 46} setTolerance={(tolerance) => setCleanupTolerances((current) => ({ ...current, [reviewJob.id]: tolerance }))} busy={busyId === reviewJob.id} onPreview={(tolerance) => performCleanup(reviewJob, "preview", tolerance)} onAccept={() => performCleanup(reviewJob, "accept")} /> : null}
               <div className="import-card-list">{jobs.map((job) => { const status = deriveStatus(job); const itemName = drafts[job.id]?.name || job.metadata?.name || "New piece"; const failedStage = job.stages?.garment?.status === "failed" ? "garment" : job.stages?.modeled?.status === "failed" ? "modeled" : null; return <article className={`import-card is-${status.tone}${reviewJob?.id === job.id ? " is-selected" : ""}`} key={job.id}><img className="import-card__image" src={job.stages?.garment?.assetUrl || job.stages?.garment?.failedAssetUrl || job.stages?.crop?.assetUrl || job.originalAssetUrl} alt="" /><div className="import-card__body"><h3 className="import-card__title">{itemName}</h3><p className="import-card__detail import-card__detail--status" data-tone={status.tone}>{status.tone === "error" ? status.detail : status.text}</p></div><div className="import-card__actions">{status.tone === "ready" && <button className="import-icon-button" onClick={() => { setSelectedReviewId(job.id); setOpen(true); }} aria-label={`Review ${itemName}`}><Check size={17} /></button>}{failedStage && <button className="import-button import-card__retry" disabled={busyId === job.id} onClick={() => perform(job, failedStage, "regenerate", "")}><ArrowCounterClockwise size={14} /> Retry</button>}<button className="import-icon-button import-card__delete" disabled={busyId === job.id} onClick={() => deleteJob(job)} aria-label={`Delete ${itemName} from import queue`}><Trash size={16} /></button></div></article>; })}</div>
               <div className="import-actions"><button className="import-button" onClick={() => inputRef.current?.click()}><Plus size={14} /> Add another</button></div>
             </>
@@ -408,6 +438,7 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved }) {
           {error && <p className="import-status is-error" role="alert">{error}</p>}
         </section>
       </div>
+      {lightbox && <ImageLightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} />}
     </>
   );
 }
