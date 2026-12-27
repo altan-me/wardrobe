@@ -89,6 +89,47 @@ If you are setting up Wardrobe for a user, ask how they want to import their clo
 | `WARDROBE_MODEL_REFERENCE` | `data/model-reference.png` | Local PNG identity reference |
 | `WARDROBE_DATA_DIR` | `data` | Local data directory |
 
+## Production server (without Vite)
+
+`server.mjs` is a small standalone Node server (`node:http` + `sharp` only, no Vite or React needed at runtime) that serves `dist/` and reuses the same `/api/import/*` middleware:
+
+```bash
+npm run build
+npm start   # serves http://localhost:3000 (loopback-only by default; override with PORT/HOST env vars)
+```
+
+## Container image (GitHub Actions → GHCR → Distroless)
+
+[`.github/workflows/container.yml`](.github/workflows/container.yml) builds and publishes an ultra-minimal container image to GitHub Container Registry (`ghcr.io/<owner>/wardrobe`):
+
+- **Base image:** [`gcr.io/distroless/nodejs26-debian13:nonroot`](https://github.com/googlecontainertools/distroless) — Node 26 on Debian 13 (distroless's current maintained line), runs as non-root UID `65532`, contains no shell, no package manager, and no npm.
+- **What's inside:** Only the built frontend `dist/`, four `.mjs` server files (`server.mjs` plus `import-job-api.mjs`, `mistral-api.mjs`, `openai-image.mjs`), and an isolated production `node_modules` containing **only `sharp`** (~20 MB — no Vite, React, or build tooling). Secrets (`.env`) and personal data (`data/`) are excluded via `.dockerignore` and are never copied into the image.
+- **Triggers:**
+  - Push to `main` → pushes `:latest`, `:<branch>`, and `:sha-<short>` tags.
+  - Push a `v*` tag (e.g. `git tag v1.0.0 && git push origin v1.0.0`) → pushes the version tag.
+  - Pull requests → runs tests and builds the image to verify the Dockerfile, without pushing.
+- Uses `GITHUB_TOKEN` (`packages: write` permission already set in the workflow) — no Docker Hub or registry secrets needed. Platform: `linux/amd64` (x86_64) only. Note: GitHub marks new GHCR packages **private** by default — either make the package public in GitHub's Packages settings or `docker login ghcr.io` before pulling.
+
+### Run the published image
+
+```bash
+# .env on your machine contains MISTRAL_API_KEY and OPENAI_API_KEY (passed at runtime, never baked in).
+docker pull ghcr.io/altan-me/wardrobe:latest
+docker run -d --name wardrobe \
+  --restart unless-stopped \
+  -p 127.0.0.1:3000:3000 \
+  --env-file .env \
+  -v wardrobe-data:/app/data \
+  -v "$PWD/data/model-reference.png:/app/data/model-reference.png:ro" \
+  ghcr.io/altan-me/wardrobe:latest
+```
+
+Open [http://localhost:3000](http://localhost:3000). Notes:
+
+- The container stores uploads, `library.json`, and `looks.json` in `/app/data` (persisted by the `wardrobe-data` named volume). The `model-reference.png` bind mount overlays your reference photo into that directory — make sure it's readable by the non-root user (`chmod 644 data/model-reference.png` on the host if needed).
+- Publishing to `127.0.0.1:3000` keeps it reachable only from your machine, and `http://localhost:3000` satisfies the API's localhost `Host` header protection. To expose it remotely, put it behind a reverse proxy that sets `Host: localhost` (or use an SSH tunnel `ssh -L 3000:localhost:3000 user@host`).
+- If you prefer a host folder instead of a named volume for `/app/data`, run `chown -R 65532:65532 ./data` on Linux first so the non-root container user can write to it.
+
 ## License
 
 [MIT](LICENSE)
