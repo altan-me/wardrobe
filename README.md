@@ -60,6 +60,14 @@ If you are setting up Wardrobe for a user, ask how they want to import their clo
 - Keeps originals, jobs, generated images, and the JSON database local in `data/`
 - Supports drag, drop, paste, editing, review, regeneration, and approval
 
+## Outfit ideas
+
+- Click **Create outfit** in the gallery header, then click pieces across any categories (Tops, Bottoms, Shoes…) to select 2–8 items. Give the combination a name and click **Save outfit** (or **Save & generate photo**).
+- Saved combinations appear in the **Outfits** tab with a collage of their pieces until a modeled photo is generated.
+- Open any saved outfit to rename it, add an occasion note, view its pieces, **Generate / Regenerate modeled photo** (with optional direction like setting or pose), or **Delete outfit** (deletes only the outfit and its generated photo — your clothes stay in the wardrobe).
+- Modeled outfit photos use your `data/model-reference.png` as `Image 1` and all selected garment cutouts as native `Image 2…` inputs to OpenAI `gpt-image`, and are stored in `data/outfit-images/`.
+- App outfits are stored in `data/looks.json` (separate from the `$generate-outfits` skill's manifest `data/outfits.json`).
+
 ## Models and cost notes
 
 - **Vision analysis (`Mistral`):** `mistral-large-4` by default with `reasoning_effort: "high"` for tighter spatial grounding ($0.70/M input, $2.10/M output — roughly half a cent per photo). Set `MISTRAL_VISION_MODEL=mistral-small-latest` for a cheaper/faster option, or `MISTRAL_VISION_REASONING_EFFORT=low`/`medium` to speed up Large 4.

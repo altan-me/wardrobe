@@ -8,6 +8,8 @@ import { DEFAULT_OPENAI_BASE_URL, DEFAULT_OPENAI_IMAGE_MODEL, editOpenAIImage } 
 const API_ROOT = "/api/import/jobs";
 const ASSET_ROOT = "/api/import/assets";
 const LIBRARY_ASSET_ROOT = "/api/import/library";
+const OUTFITS_API = "/api/import/outfits";
+const OUTFIT_ASSET_ROOT = "/api/import/outfit-assets";
 const STAGES = new Set(["crop", "garment", "modeled"]);
 const DECISIONS = new Set(["approve", "reject"]);
 const PARTS = new Set(["upperbody", "wholebody_up", "lowerbody", "accessories_up", "shoes"]);
@@ -304,8 +306,12 @@ export function wardrobeImportApi(options = {}) {
   let jobsDir;
   let importedFile;
   let libraryAssetDir;
+  let outfitsFile;
+  let outfitImagesDir;
   const running = new Map();
+  const outfitRunning = new Map();
   let libraryQueue = Promise.resolve();
+  let outfitsQueue = Promise.resolve();
   const setting = (name, fallback = "") => options.env?.[name] || process.env[name] || fallback;
   const mistralBaseUrl = () => setting("MISTRAL_API_BASE_URL", DEFAULT_MISTRAL_BASE_URL).replace(/\/$/, "");
   const openaiBaseUrl = () => setting("OPENAI_API_BASE_URL", DEFAULT_OPENAI_BASE_URL).replace(/\/$/, "");
@@ -347,7 +353,7 @@ export function wardrobeImportApi(options = {}) {
     catch (error) { if (error.code === "ENOENT") return []; throw error; }
   }
 
-  // Serialize library.json read-modify-write cycles so overlapping updates never lose each other's writes.
+  // Serialize read-modify-write cycles so overlapping updates never lose each other's writes.
   function updateImported(mutator) {
     const run = libraryQueue.then(async () => {
       const records = await loadImported();
@@ -357,6 +363,105 @@ export function wardrobeImportApi(options = {}) {
     });
     libraryQueue = run.then(() => undefined, () => undefined);
     return run;
+  }
+
+  async function loadOutfits() {
+    try {
+      const parsed = JSON.parse(await readFile(outfitsFile, "utf8"));
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (error) { if (error.code === "ENOENT") return []; throw error; }
+  }
+
+  function updateOutfits(mutator) {
+    const run = outfitsQueue.then(async () => {
+      const records = await loadOutfits();
+      const { next, result } = mutator(records);
+      if (next) await atomicJson(outfitsFile, next);
+      return result;
+    });
+    outfitsQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  async function resolveOutfitPieces(itemIds) {
+    if (!Array.isArray(itemIds)) throw Object.assign(new Error("itemIds must be an array"), { status: 400 });
+    const uniqueIds = [...new Set(itemIds.filter((id) => typeof id === "string"))];
+    if (uniqueIds.length < 2 || uniqueIds.length > 8) {
+      throw Object.assign(new Error("Choose between 2 and 8 pieces for an outfit"), { status: 400 });
+    }
+    const wardrobe = await loadImported();
+    const pieces = uniqueIds.map((id) => wardrobe.find((item) => item.id === id));
+    if (pieces.some((item) => !item)) {
+      throw Object.assign(new Error("Selected pieces must exist in your wardrobe"), { status: 400 });
+    }
+    return pieces;
+  }
+
+  function cleanOutfitText(value, fallback, max) {
+    return typeof value === "string" ? value.trim().slice(0, max) || fallback : fallback;
+  }
+
+  async function runOutfitGeneration(outfitId, extraPrompt) {
+    try {
+      const key = setting("OPENAI_API_KEY");
+      if (!key) throw new Error("OPENAI_API_KEY is not configured");
+      const modelPath = path.resolve(root, setting("WARDROBE_MODEL_REFERENCE", "data/model-reference.png"));
+      let modelData;
+      try { modelData = await readFile(modelPath); }
+      catch (error) {
+        if (error.code === "ENOENT") throw new Error(`Model reference not found at ${modelPath}`);
+        throw error;
+      }
+      const outfit = (await loadOutfits()).find((item) => item.id === outfitId);
+      if (!outfit) return;
+      const wardrobe = await loadImported();
+      const pieces = outfit.itemIds.map((id) => wardrobe.find((item) => item.id === id));
+      if (pieces.some((piece) => !piece)) throw new Error("One or more pieces in this outfit were deleted from the wardrobe");
+      const garmentBuffers = await Promise.all(pieces.map(async (piece) => {
+        const name = path.basename(new URL(piece.image, "http://localhost").pathname);
+        try { return await readFile(path.join(libraryAssetDir, name)); }
+        catch { throw new Error(`Garment image file is missing for "${piece.name}"`); }
+      }));
+
+      const pieceList = pieces.map((piece, index) => `Image ${index + 2}: ${piece.name} (category: ${piece.part})`).join("\n");
+      const prompt = [
+        `Create one photorealistic square editorial full-body fashion photograph of the exact person in Image 1 wearing ALL of the referenced garments below together as one complete outfit:`,
+        pieceList,
+        `Preserve the person's recognizable face, hair, age, skin texture, and body proportions from Image 1. Preserve each garment's exact color, material, fit, construction, pattern, logos, and distinctive details — do not redesign, recolor, substitute, or omit any item. Layer and place each garment naturally on the correct part of the body (upperbody on torso, wholebody_up layered over tops as outerwear, lowerbody on legs, shoes on feet, accessories_up worn where appropriate). Show the complete person from head through shoes with realistic anatomy, natural proportions, natural light, and an understated real-world setting. No text, labels, watermarks, extra people, or extra unreferenced statement garments.`,
+        outfit.note ? `Occasion / styling note: ${outfit.note}` : "",
+        extraPrompt ? `Additional direction: ${extraPrompt}` : "",
+      ].filter(Boolean).join("\n\n");
+
+      const bytes = await editOpenAIImage({
+        key,
+        baseUrl: openaiBaseUrl(),
+        model: setting("OPENAI_IMAGE_MODEL", DEFAULT_OPENAI_IMAGE_MODEL),
+        quality: setting("OPENAI_IMAGE_QUALITY", "high"),
+        size: "1024x1024",
+        images: [modelData, ...garmentBuffers],
+        prompt,
+      });
+      await mkdir(outfitImagesDir, { recursive: true });
+      await writeFile(path.join(outfitImagesDir, `${outfitId}.png`), bytes);
+      const now = new Date().toISOString();
+      await updateOutfits((records) => ({
+        next: records.map((record) => record.id === outfitId ? { ...record, modeledImage: `${OUTFIT_ASSET_ROOT}/${outfitId}.png?v=${Date.now()}`, status: "ready", error: null, updatedAt: now } : record),
+        result: null,
+      }));
+    } catch (error) {
+      await updateOutfits((records) => ({
+        next: records.map((record) => record.id === outfitId ? { ...record, status: "failed", error: error.message, updatedAt: new Date().toISOString() } : record),
+        result: null,
+      })).catch(() => {});
+    }
+  }
+
+  // Synchronous check-and-set so concurrent POSTs can never start two paid generations.
+  function startOutfitGeneration(outfitId, extraPrompt) {
+    if (outfitRunning.has(outfitId)) return outfitRunning.get(outfitId);
+    const task = runOutfitGeneration(outfitId, extraPrompt).catch(() => {}).finally(() => outfitRunning.delete(outfitId));
+    outfitRunning.set(outfitId, task);
+    return task;
   }
 
   async function persistImported(job, includeModeled = false) {
@@ -572,6 +677,95 @@ export function wardrobeImportApi(options = {}) {
         const jobs = loadedJobs.filter((job) => !hiddenJobs.includes(job)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         return json(res, 200, jobs.map(publicJob));
       }
+      if (url.pathname === OUTFITS_API && req.method === "GET") {
+        return json(res, 200, await loadOutfits());
+      }
+      if (url.pathname === OUTFITS_API && req.method === "POST") {
+        const input = await body(req);
+        if (!input || typeof input !== "object" || Array.isArray(input)) throw Object.assign(new Error("Expected an object body"), { status: 400 });
+        const pieces = await resolveOutfitPieces(input.itemIds);
+        const now = new Date().toISOString();
+        const record = {
+          id: `outfit-${randomUUID()}`,
+          name: cleanOutfitText(input.name, "Untitled outfit", 120),
+          itemIds: pieces.map((piece) => piece.id),
+          note: cleanOutfitText(input.note, "", 500),
+          modeledImage: null,
+          status: "ready",
+          error: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        const created = await updateOutfits((records) => ({ next: [...records, record], result: record }));
+        return json(res, 201, created);
+      }
+      const outfitAssetMatch = url.pathname.match(/^\/api\/import\/outfit-assets\/(outfit-[a-f0-9-]{36}\.png)$/i);
+      if (outfitAssetMatch && req.method === "GET") {
+        const file = path.join(outfitImagesDir, outfitAssetMatch[1]);
+        await stat(file);
+        res.setHeader("Content-Type", "image/png");
+        res.setHeader("Cache-Control", "no-store");
+        return res.end(await readFile(file));
+      }
+      const outfitMatch = url.pathname.match(/^\/api\/import\/outfits\/(outfit-[a-f0-9-]{36})(?:\/(.*))?$/i);
+      if (outfitMatch) {
+        const subAction = outfitMatch[2] || "";
+        if (subAction === "generate" && req.method === "POST") {
+          if (outfitRunning.has(outfitMatch[1])) {
+            const runningOutfit = (await loadOutfits()).find((item) => item.id === outfitMatch[1]);
+            if (!runningOutfit) return json(res, 404, { error: "Outfit not found" });
+            return json(res, 202, runningOutfit);
+          }
+          if (!setting("OPENAI_API_KEY").trim()) {
+            return json(res, 503, { error: "Add OPENAI_API_KEY to .env, then restart the app, to generate modeled outfit photos." });
+          }
+          try { await stat(path.resolve(root, setting("WARDROBE_MODEL_REFERENCE", "data/model-reference.png"))); }
+          catch { return json(res, 503, { error: "Add a PNG reference photo of yourself at data/model-reference.png to generate modeled outfits." }); }
+          const input = await body(req);
+          const extraPrompt = typeof input?.prompt === "string" ? input.prompt.trim().slice(0, 1200) : "";
+          const updated = await updateOutfits((records) => {
+            const current = records.find((item) => item.id === outfitMatch[1]);
+            if (!current) return { next: null, result: null };
+            const record = { ...current, status: "generating", error: null, updatedAt: new Date().toISOString() };
+            return { next: records.map((item) => item.id === current.id ? record : item), result: record };
+          });
+          if (!updated) return json(res, 404, { error: "Outfit not found" });
+          startOutfitGeneration(updated.id, extraPrompt);
+          return json(res, 202, updated);
+        }
+        const existing = (await loadOutfits()).find((item) => item.id === outfitMatch[1]);
+        if (!existing) return json(res, 404, { error: "Outfit not found" });
+        if (!subAction && req.method === "GET") return json(res, 200, existing);
+        if (!subAction && req.method === "PATCH") {
+          const input = await body(req);
+          if (!input || typeof input !== "object" || Array.isArray(input)) throw Object.assign(new Error("Expected an object body"), { status: 400 });
+          const nextItemIds = input.itemIds !== undefined ? (await resolveOutfitPieces(input.itemIds)).map((piece) => piece.id) : null;
+          const updated = await updateOutfits((records) => {
+            const current = records.find((item) => item.id === existing.id);
+            if (!current) return { next: null, result: null };
+            const record = {
+              ...current,
+              name: input.name !== undefined ? cleanOutfitText(input.name, current.name, 120) : current.name,
+              note: input.note !== undefined ? cleanOutfitText(input.note, "", 500) : current.note,
+              itemIds: nextItemIds || current.itemIds,
+              updatedAt: new Date().toISOString(),
+            };
+            return { next: records.map((item) => item.id === current.id ? record : item), result: record };
+          });
+          if (!updated) return json(res, 404, { error: "Outfit not found" });
+          return json(res, 200, updated);
+        }
+        if (!subAction && req.method === "DELETE") {
+          const deleted = await updateOutfits((records) => {
+            const exists = records.some((item) => item.id === existing.id);
+            return { next: exists ? records.filter((item) => item.id !== existing.id) : null, result: exists };
+          });
+          if (!deleted) return json(res, 404, { error: "Outfit not found" });
+          await rm(path.join(outfitImagesDir, `${existing.id}.png`), { force: true });
+          return json(res, 200, { deleted: true, id: existing.id });
+        }
+        return json(res, 404, { error: "Not found" });
+      }
       const match = url.pathname.match(/^\/api\/import\/jobs\/([a-f0-9-]{36})(?:\/(.*))?$/i);
       if (!match) return json(res, 404, { error: "Not found" });
       const job = await loadJob(match[1]);
@@ -699,8 +893,20 @@ export function wardrobeImportApi(options = {}) {
       jobsDir = path.join(dataDir, "jobs");
       importedFile = path.join(dataDir, "library.json");
       libraryAssetDir = path.join(dataDir, "imported");
+      outfitsFile = path.join(dataDir, "looks.json");
+      outfitImagesDir = path.join(dataDir, "outfit-images");
       await mkdir(jobsDir, { recursive: true });
       await mkdir(libraryAssetDir, { recursive: true });
+      await mkdir(outfitImagesDir, { recursive: true });
+      const storedOutfits = await loadOutfits();
+      if (storedOutfits.some((outfit) => outfit.status === "generating")) {
+        await updateOutfits((records) => ({
+          next: records.map((record) => record.status === "generating"
+            ? (record.modeledImage ? { ...record, status: "ready", error: null } : { ...record, status: "failed", error: "Generation was interrupted when the server restarted" })
+            : record),
+          result: null,
+        }));
+      }
       const ids = await readdir(jobsDir).catch(() => []);
       for (const id of ids) {
         const job = await loadJob(id);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Plus, Trash, X } from "@phosphor-icons/react";
 import { WardrobeImportFlow } from "./import-flow.jsx";
+import { OutfitGalleryItem, OutfitSelectionBar, OutfitViewer } from "./outfits.jsx";
 
 const TYPES = [
   { id: "all", label: "All" },
@@ -10,8 +11,10 @@ const TYPES = [
   { id: "accessories_up", label: "Accessories", singular: "Accessory" },
   { id: "shoes", label: "Shoes", singular: "Shoes" },
 ];
+const OUTFIT_NAV_TYPE = { id: "outfits", label: "Outfits", singular: "Outfit" };
+const NAV_TYPES = [TYPES[0], OUTFIT_NAV_TYPE, ...TYPES.slice(1)];
 
-const TYPE_MAP = Object.fromEntries(TYPES.map((type) => [type.id, type]));
+const TYPE_MAP = Object.fromEntries([...TYPES, OUTFIT_NAV_TYPE].map((type) => [type.id, type]));
 const TYPE_ORDER = Object.fromEntries(TYPES.slice(1).map((type, index) => [type.id, index]));
 
 
@@ -487,8 +490,15 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
 
 export function App() {
   const [items, setItems] = useState([]);
+  const [outfits, setOutfits] = useState([]);
   const [activeType, setActiveType] = useState("all");
   const [selectedId, setSelectedId] = useState(null);
+  const [selectedOutfitId, setSelectedOutfitId] = useState(null);
+  const [selecting, setSelecting] = useState(false);
+  const [pickedIds, setPickedIds] = useState([]);
+  const [outfitName, setOutfitName] = useState("");
+  const [outfitBarError, setOutfitBarError] = useState("");
+  const [outfitSaving, setOutfitSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -501,12 +511,31 @@ export function App() {
       .then(setItems)
       .catch((requestError) => setError(requestError.message))
       .finally(() => setLoading(false));
+    fetch("/api/import/outfits", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : []))
+      .then((loaded) => { if (Array.isArray(loaded)) setOutfits(loaded); })
+      .catch(() => {});
   }, []);
 
+  const hasGeneratingOutfit = outfits.some((outfit) => outfit.status === "generating");
+  useEffect(() => {
+    if (!hasGeneratingOutfit) return undefined;
+    const timer = setInterval(() => {
+      fetch("/api/import/outfits", { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((loaded) => { if (Array.isArray(loaded)) setOutfits(loaded); })
+        .catch(() => {});
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [hasGeneratingOutfit]);
+
+  const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const selectedItem = items.find((item) => item.id === selectedId) || null;
+  const selectedOutfit = outfits.find((outfit) => outfit.id === selectedOutfitId) || null;
+  const selectedOutfitPieces = selectedOutfit ? selectedOutfit.itemIds.map((id) => itemsById.get(id)).filter(Boolean) : [];
 
   const visibleItems = useMemo(() => {
-    const filtered = activeType === "all" ? items : items.filter((item) => item.part === activeType);
+    const filtered = activeType === "all" || activeType === "outfits" ? items : items.filter((item) => item.part === activeType);
     return [...filtered].sort((a, b) => {
       if (activeType === "all") {
         const typeDifference = (TYPE_ORDER[a.part] ?? 99) - (TYPE_ORDER[b.part] ?? 99);
@@ -517,8 +546,112 @@ export function App() {
   }, [activeType, items]);
 
   const chooseType = (typeId) => {
+    if (selecting && typeId === "outfits") return;
     setActiveType(typeId);
     setSelectedId(null);
+  };
+
+  const startSelecting = () => {
+    setSelecting(true);
+    setSelectedId(null);
+    setSelectedOutfitId(null);
+    setPickedIds([]);
+    setOutfitName("");
+    setOutfitBarError("");
+    if (activeType === "outfits") setActiveType("all");
+  };
+
+  const cancelSelecting = useCallback(() => {
+    setSelecting(false);
+    setPickedIds([]);
+    setOutfitName("");
+    setOutfitBarError("");
+    setOutfitSaving(false);
+  }, []);
+
+  const togglePicked = (id) => {
+    setOutfitBarError("");
+    setPickedIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  };
+
+  const openItemFromGrid = (id) => {
+    if (selecting) togglePicked(id);
+    else setSelectedId(id);
+  };
+
+  const saveNewOutfit = async (generateAfter) => {
+    setOutfitSaving(true);
+    setOutfitBarError("");
+    try {
+      const response = await fetch("/api/import/outfits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: outfitName.trim() || "Untitled outfit", itemIds: pickedIds }),
+      });
+      const created = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(created.error || "Could not save the outfit.");
+      setOutfits((current) => [...current, created]);
+      cancelSelecting();
+      setActiveType("outfits");
+      if (generateAfter) {
+        const result = await generateOutfitFor(created.id, "");
+        const nextOutfit = result.outfit || { ...created, status: "failed", error: result.error };
+        setOutfits((current) => current.map((outfit) => outfit.id === created.id ? nextOutfit : outfit));
+        setSelectedOutfitId(created.id);
+      }
+    } catch (requestError) {
+      setOutfitBarError(requestError.message);
+      setOutfitSaving(false);
+    }
+  };
+
+  const saveOutfitDetails = async (id, fields) => {
+    try {
+      const response = await fetch(`/api/import/outfits/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(fields),
+      });
+      const saved = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(saved.error || "Could not save the outfit.");
+      setOutfits((current) => current.map((outfit) => outfit.id === saved.id ? saved : outfit));
+      return "";
+    } catch (requestError) {
+      return requestError.message;
+    }
+  };
+
+  const deleteOutfitById = async (id) => {
+    try {
+      const response = await fetch(`/api/import/outfits/${id}`, { method: "DELETE" });
+      if (!response.ok && response.status !== 404) throw new Error("Could not delete the outfit.");
+      setOutfits((current) => current.filter((outfit) => outfit.id !== id));
+      setSelectedOutfitId(null);
+      return "";
+    } catch (requestError) {
+      return requestError.message;
+    }
+  };
+
+  async function generateOutfitFor(id, prompt) {
+    try {
+      const response = await fetch(`/api/import/outfits/${id}/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt }),
+      });
+      const value = await response.json().catch(() => ({}));
+      if (!response.ok) return { error: value.error || "Could not generate the modeled photo.", outfit: null };
+      return { error: "", outfit: value };
+    } catch (requestError) {
+      return { error: requestError.message, outfit: null };
+    }
+  }
+
+  const handleGenerateFromViewer = async (id, prompt) => {
+    const result = await generateOutfitFor(id, prompt);
+    if (result.outfit) setOutfits((current) => current.map((outfit) => outfit.id === id ? result.outfit : outfit));
+    return result.error;
   };
 
   const saveItem = async (updatedItem) => {
@@ -564,21 +697,25 @@ export function App() {
     setItems((current) => current.map((item) => item.id === id ? { ...item, modeledImage } : item));
   }, []);
 
+  const showingOutfits = activeType === "outfits" && !selecting;
+
   return (
     <div className={`app-shell${selectedItem ? " has-selection" : ""}`}>
       <main className="gallery-pane">
         <header className="gallery-header">
           <div className="gallery-meta-row">
-            <p className="piece-count">{items.length} {items.length === 1 ? "piece" : "pieces"}</p>
+            <p className="piece-count">{showingOutfits ? `${outfits.length} ${outfits.length === 1 ? "outfit" : "outfits"}` : `${items.length} ${items.length === 1 ? "piece" : "pieces"}`}</p>
+            <button type="button" className="create-outfit-button" onClick={startSelecting} disabled={selecting || !items.length}>Create outfit</button>
           </div>
           <nav className="category-nav" aria-label="Filter wardrobe by item type">
-            {TYPES.map((type) => (
+            {NAV_TYPES.map((type) => (
               <button
                 key={type.id}
                 type="button"
-                className={activeType === type.id ? "active" : ""}
+                className={activeType === type.id && !selecting ? "active" : ""}
                 onClick={() => chooseType(type.id)}
                 aria-pressed={activeType === type.id}
+                disabled={selecting && type.id === "outfits"}
               >
                 {type.label}
               </button>
@@ -586,25 +723,64 @@ export function App() {
           </nav>
         </header>
 
+        {selecting && (
+          <OutfitSelectionBar
+            count={pickedIds.length}
+            name={outfitName}
+            onNameChange={setOutfitName}
+            busy={outfitSaving}
+            error={outfitBarError}
+            onCancel={cancelSelecting}
+            onSave={() => saveNewOutfit(false)}
+            onSaveAndGenerate={() => saveNewOutfit(true)}
+          />
+        )}
+
         {error && <p className="status error">{error}</p>}
         {!error && loading && <p className="status">Loading wardrobe</p>}
         {!error && !loading && !items.length && <p className="status empty">Drop, paste, or add a photo to import your first piece.</p>}
 
-        {!!items.length && (
-          <section className="gallery-grid" aria-label={`${TYPE_MAP[activeType]?.label || "All"} wardrobe items`}>
+        {showingOutfits && !loading && !error && (
+          outfits.length ? (
+            <section className="gallery-grid" aria-label="Saved outfits">
+              {outfits.map((outfit) => (
+                <OutfitGalleryItem
+                  key={outfit.id}
+                  outfit={outfit}
+                  pieces={outfit.itemIds.map((id) => itemsById.get(id)).filter(Boolean)}
+                  onOpen={(id) => { setSelectedId(null); setSelectedOutfitId(id); }}
+                />
+              ))}
+            </section>
+          ) : items.length ? <p className="status empty">No outfits saved yet — click “Create outfit” above to combine pieces.</p> : null
+        )}
+
+        {!showingOutfits && !!items.length && (
+          <section className={`gallery-grid${selecting ? " is-picking" : ""}`} aria-label={`${TYPE_MAP[activeType]?.label || "All"} wardrobe items`}>
             {visibleItems.map((item) => (
               <GalleryItem
                 key={item.id}
                 item={item}
-                selected={selectedId === item.id}
-                onOpen={setSelectedId}
+                selected={selecting ? pickedIds.includes(item.id) : selectedId === item.id}
+                onOpen={openItemFromGrid}
               />
             ))}
           </section>
         )}
       </main>
 
-      {selectedItem && <ItemViewer item={selectedItem} onClose={() => setSelectedId(null)} onSave={saveItem} onDelete={deleteItem} />}
+      {selectedItem && !selecting && <ItemViewer item={selectedItem} onClose={() => setSelectedId(null)} onSave={saveItem} onDelete={deleteItem} />}
+      {selectedOutfit && (
+        <OutfitViewer
+          key={selectedOutfit.id}
+          outfit={selectedOutfit}
+          pieces={selectedOutfitPieces}
+          onClose={() => setSelectedOutfitId(null)}
+          onSave={saveOutfitDetails}
+          onDelete={deleteOutfitById}
+          onGenerate={handleGenerateFromViewer}
+        />
+      )}
       <WardrobeImportFlow onGarmentApproved={addImportedItem} onModeledApproved={attachImportedModeledImage} />
     </div>
   );
