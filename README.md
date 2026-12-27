@@ -2,12 +2,13 @@
 
 # Wardrobe
 
-Your clothes, detected with Mistral vision and extracted and styled with OpenAI `gpt-image`.
+Your wardrobe, extracted and organized with AI.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-191919?style=flat-square)](LICENSE)
 [![Node 26 LTS+](https://img.shields.io/badge/node-26%20LTS%2B-191919?style=flat-square)](package.json)
 
-[See the original post →](https://x.com/thijs/status/2076812846793650485)
+Forked from **[tandpfun/wardrobe](https://github.com/tandpfun/wardrobe)** by [@thijs](https://x.com/thijs) ([original post](https://x.com/thijs/status/2076812846793650485)).
+This fork uses **Mistral vision** for garment detection, **OpenAI `gpt-image`** for cutouts and modeled photos, and adds crop editing, outfit building, color themes, and a distroless Docker image.
 
 </div>
 
@@ -17,104 +18,85 @@ Your clothes, detected with Mistral vision and extracted and styled with OpenAI 
 
 ## Quick start
 
+Prerequisites: **Node.js 26 LTS or newer**, a Mistral API key, and an OpenAI API key (OpenAI API billing is separate from a ChatGPT subscription).
+
 ```bash
 git clone https://github.com/altan-me/wardrobe.git
 cd wardrobe
 npm install
 cp .env.example .env
+```
+
+1. Fill in `MISTRAL_API_KEY` and `OPENAI_API_KEY` in `.env`.
+2. Place a clear PNG photo of yourself at `data/model-reference.png` (used for modeled photos).
+3. Start the dev server and open [http://localhost:5173](http://localhost:5173):
+
+```bash
 npm run dev
 ```
 
-Fill in both keys in `.env`:
-- `MISTRAL_API_KEY` (from [Mistral Studio](https://console.mistral.ai)) — vision detection of garments, colors, tags, and bounding boxes.
-- `OPENAI_API_KEY` (from [OpenAI Platform](https://platform.openai.com)) — cutout extraction and modeled photo generation via `gpt-image`.
+The web importer stays disabled until both API keys and the model reference photo are present. Servers bind to `127.0.0.1` by default.
 
-⚠️ The importer stays disabled until **both** API keys are set in `.env` and a PNG reference photo of yourself is at `data/model-reference.png` (or `WARDROBE_MODEL_REFERENCE`). The server binds to `127.0.0.1` only.
+## Features
 
-Open [localhost:5173](http://localhost:5173).
+- **Photo import (drag, drop, paste, or file picker):** Mistral vision detects each garment, category, colors, and detail tags with live progress feedback.
+- **Adjustable crops:** Auto-crops are shown on the original photo with drag-to-move, corner resize, live preview, and reset-to-auto before generation (re-cropping is local and free).
+- **Clean cutouts & modeled photos:** OpenAI `gpt-image` creates product cutouts (cleaned locally with chroma-key removal and an edge-tolerance fallback slider) and modeled previews of you wearing the item. Click any review image to enlarge it.
+- **Wardrobe gallery:** Filter by category, edit names/tags/colors (with image color picker and palette extraction), and save everything to `data/library.json`.
+- **Outfit ideas:** Click **Create outfit**, pick 2–8 pieces across categories, and save to the **Outfits** tab — optionally generating a modeled photo of yourself wearing the full combination. Outfit records are saved in `data/looks.json` and generated images in `data/outfit-images/`; deleting an outfit never deletes your clothes.
+- **Themes:** Pick **Default** (original warm paper look) or **Soft pink** in the top-right hamburger menu. Saved per browser.
 
-## Import with an agent
+## Configuration
 
-This repo includes two agent skills: one imports clothes and generates modeled item photos; the other styles complete outfits and generates a modeled lookbook. Both call OpenAI `gpt-image` through the bundled CLI (`scripts/image-tool.mjs edit`) and local `sharp` chroma removal (`scripts/image-tool.mjs chroma`) — they do **not** need Codex's built-in `imagegen` skill or a Mistral key, and they run in any shell-capable coding agent.
+All settings live in `.env` (never committed; restart `npm run dev` after editing `.env`).
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MISTRAL_API_KEY` | Required (web UI) | Garment detection and tagging |
+| `OPENAI_API_KEY` | Required | Cutout and modeled photo generation (and agent skills) |
+| `MISTRAL_VISION_MODEL` | `mistral-large-4` | Vision model (`mistral-small-latest` for a cheaper/faster option) |
+| `MISTRAL_VISION_REASONING_EFFORT` | `high` | Reasoning effort (`low`/`medium`/`high` for Large 4; `none`/`high` for Small 4) |
+| `OPENAI_IMAGE_MODEL` | `gpt-image-2` | Image generation/edit model |
+| `OPENAI_IMAGE_QUALITY` | `high` | Image quality (`low`/`medium`/`high` — use `medium` to spend less while testing) |
+| `WARDROBE_MODEL_REFERENCE` | `data/model-reference.png` | Path to your identity reference photo |
+| `WARDROBE_DATA_DIR` | `data` | Local data directory |
+| `PORT` | `3000` (prod server) | Port for `npm start` and container runtime |
+| `MISTRAL_API_BASE_URL` / `OPENAI_API_BASE_URL` | Official API URLs | Optional custom endpoint overrides |
+
+**Privacy & cost notes:**
+- "Local-first" means **stored locally on your machine** (`data/` and `.env` are gitignored), not offline: photos are sent to Mistral for analysis and OpenAI for image generation.
+- Vision analysis costs fractions of a cent per photo; image generation is the main cost and scales with `OPENAI_IMAGE_QUALITY` and regenerations.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Development server with Vite HMR (`http://localhost:5173`) |
+| `npm test` / `npm run check` | Run Node test suite / run tests + production frontend build |
+| `npm run build && npm start` | Build `dist/` and run the standalone Node server (`server.mjs`, no Vite at runtime) on `http://localhost:3000` |
+
+## Agent skills (optional)
+
+Two agent skills in `.agents/skills/` work in shell-capable coding agents (Codex, OpenCode, etc.) and use `scripts/image-tool.mjs` (OpenAI `gpt-image` via `OPENAI_API_KEY` in `.env`) plus local chroma cleanup — no Codex `imagegen` skill or Mistral key needed. Implicit invocation is disabled so they only run when explicitly called:
 
 ```text
 $import-clothes Import the clothes from ~/Pictures/outfits, create modeled photos, and add them to this wardrobe.
 $generate-outfits Create modeled outfit ideas from my wardrobe.
 ```
 
-Implicit skill invocation is disabled (`allow_implicit_invocation: false`) so image generation only runs when you explicitly invoke a skill. Make sure `OPENAI_API_KEY` is in `.env` first. Personal photos and generated results are saved locally under `data/` (gitignored).
+Details: [import-clothes/SKILL.md](.agents/skills/import-clothes/SKILL.md), [generate-outfits/SKILL.md](.agents/skills/generate-outfits/SKILL.md).
 
-### For agents
+## Docker image (CI → GHCR)
 
-If you are setting up Wardrobe for a user, ask how they want to import their clothes:
+[`.github/workflows/container.yml`](.github/workflows/container.yml) runs `npm run check` on Node 26 LTS and builds a `linux/amd64` image from `gcr.io/distroless/nodejs26-debian13:nonroot` (no shell or package manager, runs as non-root UID `65532`, runtime dependencies limited to `sharp` and ~4 server `.mjs` files — no Vite or React).
 
-- **Agent skills:** Follow [import-clothes/SKILL.md](.agents/skills/import-clothes/SKILL.md) and [generate-outfits/SKILL.md](.agents/skills/generate-outfits/SKILL.md). Image edits go through `node scripts/image-tool.mjs edit` (OpenAI `/v1/images/edits`).
-- **Web UI:** Help the user configure `MISTRAL_API_KEY`, `OPENAI_API_KEY`, and `data/model-reference.png`, then let them import through the app.
+- Pushes to `ghcr.io/<owner>/wardrobe` on `main` (`:latest`, `:sha-...`) and `v*` tags, using the built-in `GITHUB_TOKEN`. PRs run tests and build the image without pushing.
+- `.env` and `data/` are excluded via `.dockerignore` — secrets and personal photos are never baked into the image.
+- New GHCR packages default to **private**: either make the package public in GitHub Packages settings or `docker login ghcr.io` before pulling.
 
-## What it does
-
-- Detects every garment in a photo and its bounding box with **Mistral vision** (`mistral-large-4`, structured JSON output)
-- Lets you **adjust or reset the auto-crop visually** on the original photo before continuing (re-crops locally, no extra AI call)
-- Extracts clean product cutouts with **OpenAI `gpt-image`** (`/v1/images/edits`, `1024x1024`) and local chroma-key removal
-- Generates modeled editorial previews with **OpenAI `gpt-image`** native multi-image edits (person as `Image 1`, garment as `Image 2`, `1536x1024`)
-- Keeps originals, jobs, generated images, and the JSON database local in `data/`
-- Supports drag, drop, paste, editing, review, regeneration, and approval
-- Two UI color themes in the top-right hamburger menu: **Default** (original warm paper look, default) and **Soft pink** (soft pink palette, saved per browser)
-
-## Outfit ideas
-
-- Click **Create outfit** in the gallery header, then click pieces across any categories (Tops, Bottoms, Shoes…) to select 2–8 items. Give the combination a name and click **Save outfit** (or **Save & generate photo**).
-- Saved combinations appear in the **Outfits** tab with a collage of their pieces until a modeled photo is generated.
-- Open any saved outfit to rename it, add an occasion note, view its pieces, **Generate / Regenerate modeled photo** (with optional direction like setting or pose), or **Delete outfit** (deletes only the outfit and its generated photo — your clothes stay in the wardrobe).
-- Modeled outfit photos use your `data/model-reference.png` as `Image 1` and all selected garment cutouts as native `Image 2…` inputs to OpenAI `gpt-image`, and are stored in `data/outfit-images/`.
-- App outfits are stored in `data/looks.json` (separate from the `$generate-outfits` skill's manifest `data/outfits.json`).
-
-## Models and cost notes
-
-- **Vision analysis (`Mistral`):** `mistral-large-4` by default with `reasoning_effort: "high"` for tighter spatial grounding ($0.70/M input, $2.10/M output — roughly half a cent per photo). Set `MISTRAL_VISION_MODEL=mistral-small-latest` for a cheaper/faster option, or `MISTRAL_VISION_REASONING_EFFORT=low`/`medium` to speed up Large 4.
-- **Image generation/editing (`OpenAI`):** `gpt-image-2` by default at `1024x1024` (garments) and `1536x1024` (modeled photos). OpenAI bills image generation by image tokens — `OPENAI_IMAGE_QUALITY` defaults to `high`; set `OPENAI_IMAGE_QUALITY=medium` (or `low`) in `.env` while testing to spend less.
-
-## Configuration
-
-| Variable | Default | Used for |
-| --- | --- | --- |
-| `MISTRAL_API_KEY` | Required (web import) | Mistral vision garment detection |
-| `OPENAI_API_KEY` | Required | OpenAI image cutouts and modeled photos (and skills) |
-| `MISTRAL_VISION_MODEL` | `mistral-large-4` | Mistral vision model |
-| `MISTRAL_VISION_REASONING_EFFORT` | `high` | Reasoning effort for `mistral-large-4` (`low`/`medium`/`high`) or `mistral-small-*` (`none`/`high`) |
-| `OPENAI_IMAGE_MODEL` | `gpt-image-2` | OpenAI image edit model |
-| `OPENAI_IMAGE_QUALITY` | `high` | OpenAI image quality (`low`/`medium`/`high`) |
-| `MISTRAL_API_BASE_URL` | `https://api.mistral.ai/v1` | Optional Mistral endpoint override |
-| `OPENAI_API_BASE_URL` | `https://api.openai.com/v1` | Optional OpenAI endpoint override |
-| `WARDROBE_MODEL_REFERENCE` | `data/model-reference.png` | Local PNG identity reference |
-| `WARDROBE_DATA_DIR` | `data` | Local data directory |
-
-## Production server (without Vite)
-
-`server.mjs` is a small standalone Node server (`node:http` + `sharp` only, no Vite or React needed at runtime) that serves `dist/` and reuses the same `/api/import/*` middleware:
+Run locally with your `.env` and reference photo:
 
 ```bash
-npm run build
-npm start   # serves http://localhost:3000 (loopback-only by default; override with PORT/HOST env vars)
-```
-
-## Container image (GitHub Actions → GHCR → Distroless)
-
-[`.github/workflows/container.yml`](.github/workflows/container.yml) builds and publishes an ultra-minimal container image to GitHub Container Registry (`ghcr.io/<owner>/wardrobe`):
-
-- **Base image:** [`gcr.io/distroless/nodejs26-debian13:nonroot`](https://github.com/googlecontainertools/distroless) — Node 26 LTS on Debian 13 (distroless's current maintained line), runs as non-root UID `65532`, contains no shell, no package manager, and no npm.
-- **What's inside:** Only the built frontend `dist/`, four `.mjs` server files (`server.mjs` plus `import-job-api.mjs`, `mistral-api.mjs`, `openai-image.mjs`), and an isolated production `node_modules` containing **only `sharp`** (~20 MB — no Vite, React, or build tooling). Secrets (`.env`) and personal data (`data/`) are excluded via `.dockerignore` and are never copied into the image.
-- **Triggers:**
-  - Push to `main` → pushes `:latest`, `:<branch>`, and `:sha-<short>` tags.
-  - Push a `v*` tag (e.g. `git tag v1.0.0 && git push origin v1.0.0`) → pushes the version tag.
-  - Pull requests → runs tests and builds the image to verify the Dockerfile, without pushing.
-- Uses `GITHUB_TOKEN` (`packages: write` permission already set in the workflow) — no Docker Hub or registry secrets needed. Platform: `linux/amd64` (x86_64) only. Note: GitHub marks new GHCR packages **private** by default — either make the package public in GitHub's Packages settings or `docker login ghcr.io` before pulling.
-
-### Run the published image
-
-```bash
-# .env on your machine contains MISTRAL_API_KEY and OPENAI_API_KEY (passed at runtime, never baked in).
-docker pull ghcr.io/altan-me/wardrobe:latest
 docker run -d --name wardrobe \
   --restart unless-stopped \
   -p 127.0.0.1:3000:3000 \
@@ -125,11 +107,9 @@ docker run -d --name wardrobe \
 ```
 
 Open [http://localhost:3000](http://localhost:3000). Notes:
-
-- The container stores uploads, `library.json`, and `looks.json` in `/app/data` (persisted by the `wardrobe-data` named volume). The `model-reference.png` bind mount overlays your reference photo into that directory — make sure it's readable by the non-root user (`chmod 644 data/model-reference.png` on the host if needed).
-- Publishing to `127.0.0.1:3000` keeps it reachable only from your machine, and `http://localhost:3000` satisfies the API's localhost `Host` header protection. To expose it remotely, put it behind a reverse proxy that sets `Host: localhost` (or use an SSH tunnel `ssh -L 3000:localhost:3000 user@host`).
-- If you prefer a host folder instead of a named volume for `/app/data`, run `chown -R 65532:65532 ./data` on Linux first so the non-root container user can write to it.
+- Ensure `data/model-reference.png` is readable by the container user (`chmod 644 data/model-reference.png` on the host). If you mount a host folder to `/app/data` instead of the named volume, run `chown -R 65532:65532 ./data` on Linux first.
+- Keep `-p 127.0.0.1:3000:3000` so it stays loopback-only; the API enforces localhost `Host`/`Origin` headers. For remote access behind a reverse proxy, have the proxy set `Host: localhost`.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Original project by [tandpfun/wardrobe](https://github.com/tandpfun/wardrobe) — MIT license retained.
