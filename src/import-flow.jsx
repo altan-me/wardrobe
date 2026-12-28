@@ -326,14 +326,20 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved, refer
 
   const submitFiles = useCallback(async (files) => {
     if (!setup?.ready) { setOpen(true); return; }
-    const images = [...files].filter((file) => file.type.startsWith("image/"));
-    if (!images.length) return;
+    // Some phone pickers leave file.type empty; accept by extension too and never drop silently.
+    const images = [...(files || [])].filter((file) => file.type.startsWith("image/") || /\.(png|jpe?g|webp|avif|heic|heif)$/i.test(file.name || ""));
+    if (!images.length) {
+      if (files?.length) { setOpen(true); setError("Please choose an image file."); }
+      return;
+    }
     // Open immediately with progress feedback — analysis can take 20-60s per photo.
     setOpen(true);
     setDragging(false); setError(""); setNotice(null);
     for (const file of images) {
-      const uploadId = crypto.randomUUID();
+      let uploadId = "";
       try {
+        // crypto.randomUUID is HTTPS/localhost-only; plain LAN HTTP needs a fallback.
+        uploadId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
         const imageDataUrl = await fileToDataUrl(file);
         setUploading((current) => [...current, { id: uploadId, name: file.name, dataUrl: imageDataUrl }]);
         const result = await api(API, { method: "POST", body: JSON.stringify({ imageDataUrl, metadata: { name: file.name.replace(/\.[^.]+$/, "") } }) });
@@ -360,7 +366,7 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved, refer
     const onDragOver = (event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); };
     const onDragLeave = (event) => { event.preventDefault(); depth = Math.max(0, depth - 1); if (!depth) setDragging(false); };
     const onDrop = (event) => { event.preventDefault(); depth = 0; setDragging(false); submitFiles(event.dataTransfer.files); };
-    const onPaste = (event) => { const files = [...event.clipboardData.files]; if (files.some((file) => file.type.startsWith("image/"))) { event.preventDefault(); submitFiles(files); } };
+    const onPaste = (event) => { const files = [...event.clipboardData.files]; if (files.some((file) => file.type.startsWith("image/") || /\.(png|jpe?g|webp|avif)$/i.test(file.name || ""))) { event.preventDefault(); submitFiles(files); } };
     window.addEventListener("dragenter", onDragEnter); window.addEventListener("dragover", onDragOver); window.addEventListener("dragleave", onDragLeave); window.addEventListener("drop", onDrop); window.addEventListener("paste", onPaste);
     return () => { window.removeEventListener("dragenter", onDragEnter); window.removeEventListener("dragover", onDragOver); window.removeEventListener("dragleave", onDragLeave); window.removeEventListener("drop", onDrop); window.removeEventListener("paste", onPaste); };
   }, [submitFiles]);

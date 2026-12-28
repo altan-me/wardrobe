@@ -24,7 +24,7 @@ export function ModelReferencePicker({ setup, onUpdate, variant = "compact", ver
 
   const pickFile = (file) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) { setError("Please choose an image file."); return; }
+    if (!file.type.startsWith("image/") && !/\.(png|jpe?g|webp|avif|heic|heif)$/i.test(file.name || "")) { setError("Please choose an image file."); return; }
     setError("");
     const reader = new FileReader();
     reader.onload = () => setPending({ dataUrl: reader.result, name: file.name });

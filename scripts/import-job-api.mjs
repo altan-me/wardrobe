@@ -699,7 +699,9 @@ export function wardrobeImportApi(options = {}) {
         }
         const input = await body(req);
         const image = decodeImage(input);
-        const normalizedImage = await normalizeImage(image.data);
+        let normalizedImage;
+        try { normalizedImage = await normalizeImage(image.data); }
+        catch { throw Object.assign(new Error("Could not read that image — choose a JPEG, PNG, WebP, or AVIF photo (export iPhone HEIC photos as JPEG)."), { status: 400 }); }
         const key = setting("MISTRAL_API_KEY");
         const detected = (await analyzeGarments({ key, baseUrl: mistralBaseUrl(), model: setting("MISTRAL_VISION_MODEL", DEFAULT_VISION_MODEL), reasoningEffort: setting("MISTRAL_VISION_REASONING_EFFORT") || undefined, image: normalizedImage })).map(normalizeMetadata);
         const jobs = [];

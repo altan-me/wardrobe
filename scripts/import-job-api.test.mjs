@@ -90,6 +90,19 @@ test("rejects cross-origin, non-JSON, and preflight requests to state-changing e
   assert.equal(allowed.status, 503);
 });
 
+test("unreadable upload images return a clear 400 instead of a generic 500", async (t) => {
+  const { root, request } = await startApi(t, { MISTRAL_API_KEY: "test-mistral", OPENAI_API_KEY: "test-openai" });
+  await mkdir(path.join(root, "data"), { recursive: true });
+  await writeFile(path.join(root, "data", "model-reference.png"), "exists");
+  const res = await request({
+    method: "POST",
+    url: "/api/import/jobs",
+    body: JSON.stringify({ imageDataUrl: `data:image/heic;base64,${Buffer.from("not a real heic").toString("base64")}` }),
+  });
+  assert.equal(res.status, 400);
+  assert.match(res.body.error, /Could not read that image/);
+});
+
 test("blocks regeneration until the previous stage is approved", async (t) => {
   const { root, request } = await startApi(t);
   const id = "11111111-1111-4111-8111-111111111111";
