@@ -55,8 +55,8 @@ All settings live in `.env` (never committed; restart `npm run dev` after editin
 | `AUTH_USERNAME` | `admin` | Single-user login username |
 | `MISTRAL_API_KEY` | Required (web UI) | Garment detection and tagging |
 | `OPENAI_API_KEY` | Required | Cutout and modeled photo generation (and agent skills) |
-| `MISTRAL_VISION_MODEL` | `mistral-large-4` | Vision model (`mistral-small-latest` for a cheaper/faster option) |
-| `MISTRAL_VISION_REASONING_EFFORT` | `high` | Reasoning effort (`low`/`medium`/`high` for Large 4; `none`/`high` for Small 4) |
+| `MISTRAL_VISION_MODEL` | `mistral-large-4` | Vision model (`mistral-small-latest` or `mistral-5-flash` for cheaper/faster options) |
+| `MISTRAL_VISION_REASONING_EFFORT` | `high` | Reasoning effort (`low`/`medium`/`high` for Large 4; `none`/`high` for Small 4; `low`/`high`/`max` for `mistral-5-flash` — it does not accept `medium` or `none`) |
 | `OPENAI_IMAGE_MODEL` | `gpt-image-2` | Image generation/edit model |
 | `OPENAI_IMAGE_QUALITY` | `high` | Image quality (`low`/`medium`/`high` — use `medium` to spend less while testing) |
 | `WARDROBE_MODEL_REFERENCE` | `data/model-reference.png` | Path to your identity reference photo |
