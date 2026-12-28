@@ -4,6 +4,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { analyzeGarments, DEFAULT_MISTRAL_BASE_URL, DEFAULT_VISION_MODEL } from "./mistral-api.mjs";
 import { DEFAULT_OPENAI_BASE_URL, DEFAULT_OPENAI_IMAGE_MODEL, editOpenAIImage } from "./openai-image.mjs";
+import { isSameOrigin } from "./auth.mjs";
 
 const API_ROOT = "/api/import/jobs";
 const ASSET_ROOT = "/api/import/assets";
@@ -33,12 +34,6 @@ async function body(req, limit = 25 * 1024 * 1024) {
   if (!chunks.length) return {};
   try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
   catch { throw Object.assign(new Error("Expected a JSON request body"), { status: 400 }); }
-}
-
-// Custom middleware runs before Vite's host check, so enforce loopback Host/Origin and JSON content type here.
-function localOnly(value) {
-  try { return ["localhost", "127.0.0.1", "::1"].includes(new URL(value).hostname.replace(/^\[|\]$/g, "")); }
-  catch { return false; }
 }
 
 function publicJob(job) {
@@ -577,11 +572,11 @@ export function wardrobeImportApi(options = {}) {
   }
 
   async function handler(req, res, next) {
-    const url = new URL(req.url, "http://localhost");
-    if (!url.pathname.startsWith("/api/import/")) return next();
     try {
-      if (!localOnly(`http://${req.headers.host}`)) return json(res, 403, { error: "Forbidden host" });
-      if (req.headers.origin && !localOnly(req.headers.origin)) return json(res, 403, { error: "Forbidden origin" });
+      const url = new URL(req.url, "http://localhost");
+      if (!url.pathname.startsWith("/api/import/")) return next();
+      // Host may be localhost or any LAN/mDNS address; session auth lives in server.mjs / Vite plugin.
+      if (!isSameOrigin(req)) return json(res, 403, { error: "Forbidden origin" });
       if (["POST", "PUT", "PATCH"].includes(req.method) && !String(req.headers["content-type"] || "").startsWith("application/json")) {
         return json(res, 415, { error: "Expected application/json" });
       }
@@ -681,7 +676,7 @@ export function wardrobeImportApi(options = {}) {
         const file = path.join(libraryAssetDir, path.basename(libraryAssetMatch[1]));
         await stat(file);
         res.setHeader("Content-Type", "image/png");
-        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
         return res.end(await readFile(file));
       }
       const assetMatch = url.pathname.match(/^\/api\/import\/assets\/([a-f0-9-]{36})\/([\w.-]+)$/i);
@@ -934,6 +929,8 @@ export function wardrobeImportApi(options = {}) {
       }
       return json(res, 404, { error: "Not found" });
     } catch (error) {
+      if (res.headersSent) return;
+      if (error.code === "ERR_INVALID_URL") return json(res, 400, { error: "Bad request" });
       const statusCode = error.code === "ENOENT" ? 404 : error.status || 500;
       return json(res, statusCode, { error: statusCode === 500 ? "Internal server error" : error.message, ...(process.env.NODE_ENV === "development" && statusCode === 500 ? { detail: error.message } : {}) });
     }

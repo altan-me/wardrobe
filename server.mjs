@@ -4,12 +4,22 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { wardrobeImportApi } from "./scripts/import-job-api.mjs";
+import { createAuth } from "./scripts/auth.mjs";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(root, "dist");
 
 // Load local .env for `npm start` without overriding real environment variables (container -e / --env-file still win).
 try { process.loadEnvFile(path.join(root, ".env")); } catch (error) { if (error.code !== "ENOENT") throw error; }
+
+// Fail closed: never bind a network port without a login password configured.
+let auth;
+try {
+  auth = createAuth({ password: process.env.AUTH_PASSWORD, username: process.env.AUTH_USERNAME });
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
 
 const plugin = wardrobeImportApi({ env: process.env });
 let apiHandler;
@@ -69,22 +79,30 @@ async function serveStatic(req, res, pathname) {
 }
 
 const port = Number(process.env.PORT) || 3000;
-const host = process.env.HOST || "127.0.0.1";
+const host = process.env.HOST || "0.0.0.0";
 
-const server = createServer(async (req, res) => {
-  const url = new URL(req.url || "/", "http://localhost");
-  if (url.pathname.startsWith("/api/")) {
-    return apiHandler(req, res, () => {
-      res.statusCode = 404;
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.end(JSON.stringify({ error: "Not found" }));
-    });
-  }
-  return serveStatic(req, res, url.pathname);
+const server = createServer((req, res) => {
+  auth.middleware(req, res, async () => {
+    const url = new URL(req.url || "/", "http://localhost");
+    if (url.pathname.startsWith("/api/")) {
+      return apiHandler(req, res, () => {
+        res.statusCode = 404;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ error: "Not found" }));
+      });
+    }
+    return serveStatic(req, res, url.pathname);
+  }).catch(() => {
+    // Last-resort guard so an unexpected rejection never crashes the process.
+    if (res.headersSent) return res.destroy();
+    res.statusCode = 500;
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.end("Internal server error");
+  });
 });
 
 server.listen(port, host, () => {
-  console.log(`Wardrobe listening on http://${host}:${port}`);
+  console.log(`Wardrobe listening on http://${host}:${port} (login required)`);
 });
 
 // Container runtimes signal PID 1 with SIGTERM; handle it explicitly so stop/restart exits cleanly without SIGKILL.

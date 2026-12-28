@@ -27,14 +27,14 @@ npm install
 cp .env.example .env
 ```
 
-1. Fill in `MISTRAL_API_KEY` and `OPENAI_API_KEY` in `.env`.
-2. Start the dev server and open [http://localhost:5173](http://localhost:5173):
+1. Fill in `MISTRAL_API_KEY` and `OPENAI_API_KEY` in `.env`, and set a strong `AUTH_PASSWORD` of at least 8 characters (login username defaults to `admin`, override with `AUTH_USERNAME`). The server refuses to start without a valid `AUTH_PASSWORD`.
+2. Start the dev server and open [http://localhost:5173](http://localhost:5173) (or `http://<your-LAN-IP>:5173` from another device):
 
 ```bash
 npm run dev
 ```
 
-The model reference photo (used for modeled photos of you) can either be placed at `data/model-reference.png` beforehand **or uploaded right in the web UI** — click the import button when prompted, choose a photo, and save. It is normalized to PNG and written to `data/model-reference.png` immediately (no restart needed). You can also replace or remove it anytime at the bottom of the import panel. Servers bind to `127.0.0.1` by default.
+The model reference photo (used for modeled photos of you) can either be placed at `data/model-reference.png` beforehand **or uploaded right in the web UI** — click the import button when prompted, choose a photo, and save. It is normalized to PNG and written to `data/model-reference.png` immediately (no restart needed). You can also replace or remove it anytime at the bottom of the import panel. Servers bind to `0.0.0.0` (all interfaces) by default so phones and other LAN devices can connect; override with `HOST` if you want loopback-only.
 
 ## Features
 
@@ -51,6 +51,8 @@ All settings live in `.env` (never committed; restart `npm run dev` after editin
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `AUTH_PASSWORD` | **Required** | Single-user login password (min 8 characters; app refuses to start if unset or too short) |
+| `AUTH_USERNAME` | `admin` | Single-user login username |
 | `MISTRAL_API_KEY` | Required (web UI) | Garment detection and tagging |
 | `OPENAI_API_KEY` | Required | Cutout and modeled photo generation (and agent skills) |
 | `MISTRAL_VISION_MODEL` | `mistral-large-4` | Vision model (`mistral-small-latest` for a cheaper/faster option) |
@@ -60,10 +62,13 @@ All settings live in `.env` (never committed; restart `npm run dev` after editin
 | `WARDROBE_MODEL_REFERENCE` | `data/model-reference.png` | Path to your identity reference photo |
 | `WARDROBE_DATA_DIR` | `data` | Local data directory |
 | `PORT` | `3000` (prod server) | Port for `npm start` and container runtime |
+| `HOST` | `0.0.0.0` | Bind address (`127.0.0.1` to restrict to this machine only) |
 | `MISTRAL_API_BASE_URL` / `OPENAI_API_BASE_URL` | Official API URLs | Optional custom endpoint overrides |
 
-**Privacy & cost notes:**
-- **Keep the server local-only unless you add authentication.** The API has no built-in login — it is designed for loopback (`127.0.0.1`). Never expose its port directly to the internet or LAN, and never put it behind a public reverse proxy that sets `Host: localhost` without requiring authentication at the proxy (Basic Auth, OAuth, Cloudflare Access, or Tailscale) — otherwise anyone reaching it could read your reference/uploaded photos and spend your OpenAI and Mistral credits. Keep Docker mapped to `-p 127.0.0.1:3000:3000` (not `-p 3000:3000`).
+**Privacy & security notes:**
+- **Single-user session login:** All `/api/` routes (including photos and generation endpoints) require a signed-in session. Sessions use an `HttpOnly`, `SameSite=Lax` cookie (`Secure` is added automatically over HTTPS), last 30 days, and are revoked server-side on **Sign out** (hamburger menu) or server restart. Passwords are checked with `scrypt` + constant-time comparison, and logins are rate-limited (5 failures per 5 minutes per IP). Cross-origin `Origin` / `Sec-Fetch-Site` headers and non-JSON bodies on state-changing requests are rejected as CSRF protection.
+- **LAN HTTP is not encrypted:** Traffic between your phone and the server on `http://<lan-ip>:3000` is plain HTTP, so use it on a trusted home network — not public Wi-Fi. Never port-forward port `3000` directly to the internet; for access away from home use [Tailscale](https://tailscale.com/) or an HTTPS reverse proxy in front of it.
+- For loopback-only use, set `HOST=127.0.0.1` and map Docker with `-p 127.0.0.1:3000:3000`.
 - "Local-first" means **stored locally on your machine** (`data/` and `.env` are gitignored), not offline: photos are sent to Mistral for analysis and OpenAI for image generation.
 - Vision analysis costs fractions of a cent per photo; image generation is the main cost and scales with `OPENAI_IMAGE_QUALITY` and regenerations.
 
@@ -73,7 +78,7 @@ All settings live in `.env` (never committed; restart `npm run dev` after editin
 | --- | --- |
 | `npm run dev` | Development server with Vite HMR (`http://localhost:5173`) |
 | `npm test` / `npm run check` | Run Node test suite / run tests + production frontend build |
-| `npm run build && npm start` | Build `dist/` and run the standalone Node server (`server.mjs`, no Vite at runtime) on `http://localhost:3000` |
+| `npm run build && npm start` | Build `dist/` and run the standalone Node server (`server.mjs`, no Vite at runtime) on `http://<your-LAN-IP>:3000` (requires `AUTH_PASSWORD` in `.env`) |
 
 ## Agent skills (optional)
 
@@ -94,20 +99,38 @@ Details: [import-clothes/SKILL.md](.agents/skills/import-clothes/SKILL.md), [gen
 - `.env` and `data/` are excluded via `.dockerignore` — secrets and personal photos are never baked into the image.
 - New GHCR packages default to **private**: either make the package public in GitHub Packages settings or `docker login ghcr.io` before pulling.
 
-Run locally with your `.env` (API keys only — no reference photo file needed on the host):
+### Run on your LAN and open on your phone
 
-```bash
-docker run -d --name wardrobe \
-  --restart unless-stopped \
-  -p 127.0.0.1:3000:3000 \
-  --env-file .env \
-  -v wardrobe-data:/app/data \
-  ghcr.io/altan-me/wardrobe:latest
-```
+1. Make sure `.env` has `MISTRAL_API_KEY`, `OPENAI_API_KEY`, and a strong `AUTH_PASSWORD` (copy `.env.example` if starting fresh).
+2. Build and start with Docker Compose (included `docker-compose.yml` publishes port `3000` on all interfaces and persists data in a named volume):
 
-Open [http://localhost:3000](http://localhost:3000) and **upload your model reference photo in the web UI** when prompted — it is saved to `/app/data/model-reference.png` inside the `wardrobe-data` volume, so it persists across container restarts and updates. Notes:
+   ```bash
+   docker compose up -d --build
+   ```
+
+   Or with plain Docker (builds locally so it works on any CPU architecture):
+
+   ```bash
+   docker build -t wardrobe .
+   docker run -d --name wardrobe \
+     --restart unless-stopped \
+     -p 3000:3000 \
+     --env-file .env \
+     -v wardrobe-data:/app/data \
+     wardrobe
+   ```
+
+   Or pull the prebuilt GHCR image instead of `wardrobe` in `docker run` (log in to `ghcr.io` first if the package is private; `linux/amd64` only from CI).
+
+3. Find your server's LAN IP (e.g. `hostname -I` or `ip addr` on Linux, `ipconfig getifaddr en0` on macOS, `ipconfig` on Windows — usually something like `192.168.1.42`).
+4. On your phone **connected to the same Wi-Fi**, open `http://192.168.1.42:3000` (replace with your IP), enter username `admin` (or your `AUTH_USERNAME`) and your `AUTH_PASSWORD`. You can use your browser's **Add to Home Screen** to keep it as an icon — it opens full-screen like an app. Your password manager / autofill will offer to save the login.
+5. If the phone cannot connect, check that the host firewall allows inbound TCP port `3000` (e.g. `sudo ufw allow 3000/tcp`) and that your Wi-Fi does not have client/AP isolation enabled.
+
+Notes:
+- Open [http://localhost:3000](http://localhost:3000) on the host machine and **upload your model reference photo in the web UI** when prompted — it is saved to `/app/data/model-reference.png` inside the `wardrobe-data` volume, so it persists across container restarts and updates.
 - If you prefer to mount `model-reference.png` read-only from the host instead, add `-v "$PWD/data/model-reference.png:/app/data/model-reference.png:ro"` (Web UI upload/replace is then disabled by the read-only mount). If you mount a whole host folder to `/app/data`, run `chown -R 65532:65532 ./data` on Linux first so the non-root container user can write to it.
-- Keep `-p 127.0.0.1:3000:3000` so it stays loopback-only; the API enforces localhost `Host`/`Origin` headers and is not a substitute for login. Only expose it remotely via a reverse proxy that **requires authentication** (e.g. Tailscale, Basic Auth, OAuth, or Cloudflare Access) and sets `Host: localhost`.
+- Updating `AUTH_PASSWORD` in `.env` and restarting (`docker compose up -d`) invalidates all existing sessions, so you'll sign in again on your phone.
+- To keep the container reachable only from the host itself, change the port mapping to `"127.0.0.1:3000:3000"`.
 
 ## License
 

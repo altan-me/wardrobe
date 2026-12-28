@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CaretRight, Check, List, Plus, Trash, X } from "@phosphor-icons/react";
+import { CaretRight, Check, List, Plus, SignOut, Trash, X } from "@phosphor-icons/react";
 import { ImageLightbox, WardrobeImportFlow } from "./import-flow.jsx";
 import { ModelReferencePicker } from "./ModelReferencePicker.jsx";
 import { OutfitGalleryItem, OutfitSelectionBar, OutfitViewer } from "./outfits.jsx";
@@ -9,6 +9,7 @@ import { COLOR_SWATCHES, matchesColorFamily } from "./colors.js";
 function HeaderMenu({ theme, onThemeChange, onReferenceChange }) {
   const [open, setOpen] = useState(false);
   const [refSetup, setRefSetup] = useState(null);
+  const [signingOut, setSigningOut] = useState(false);
   const [tick, setTick] = useState(0);
   const [lightboxSrc, setLightboxSrc] = useState(null);
   const wrapRef = useRef(null);
@@ -80,6 +81,21 @@ function HeaderMenu({ theme, onThemeChange, onReferenceChange }) {
               onPreview={(src) => setLightboxSrc(src)}
             />
           ) : <p className="header-menu-hint">Loading…</p>}
+
+          <div className="header-menu-divider" />
+          <button
+            type="button"
+            className="header-menu-option"
+            disabled={signingOut}
+            onClick={async () => {
+              setSigningOut(true);
+              try { await fetch("/api/auth/logout", { method: "POST" }); } catch { /* clear local state anyway */ }
+              window.location.reload();
+            }}
+          >
+            <SignOut size={14} aria-hidden="true" />
+            <span className="header-menu-option-label">{signingOut ? "Signing out…" : "Sign out"}</span>
+          </button>
         </div>
       )}
       {lightboxSrc && <ImageLightbox src={lightboxSrc} alt="Model reference photo" onClose={() => setLightboxSrc(null)} />}

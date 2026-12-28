@@ -36,17 +36,29 @@ async function startApi(t, extraEnv = {}) {
   return { root, request, handler };
 }
 
-test("rejects non-local Host headers before touching the import API", async (t) => {
+test("allows LAN/mDNS Host headers and rejects cross-origin Origin headers", async (t) => {
   const { request } = await startApi(t);
-  for (const host of ["evil.com", "evil.com:5173", "192.168.1.50:5173"]) {
-    const res = await request({ headers: { host } });
-    assert.equal(res.status, 403, `Host ${host} should be forbidden`);
-  }
-  for (const host of ["localhost:5173", "127.0.0.1:5173", "[::1]:5173"]) {
+  for (const host of ["localhost:5173", "127.0.0.1:5173", "[::1]:5173", "192.168.1.50:5173", "wardrobe.local:3000"]) {
     const res = await request({ headers: { host } });
     assert.equal(res.status, 200, `Host ${host} should be allowed`);
     assert.deepEqual(res.body, []);
   }
+
+  const evilOrigin = await request({ headers: { host: "192.168.1.50:5173", origin: "https://evil.example" } });
+  assert.equal(evilOrigin.status, 403);
+
+  const mismatchedOrigin = await request({ headers: { host: "192.168.1.50:5173", origin: "http://192.168.1.51:5173" } });
+  assert.equal(mismatchedOrigin.status, 403);
+
+  const sameOrigin = await request({ headers: { host: "192.168.1.50:5173", origin: "http://192.168.1.50:5173" } });
+  assert.equal(sameOrigin.status, 200);
+});
+
+test("returns 400 instead of throwing on malformed request URLs", async (t) => {
+  const { request } = await startApi(t);
+  const res = await request({ url: "http://[bad" });
+  assert.equal(res.status, 400);
+  assert.deepEqual(res.body, { error: "Bad request" });
 });
 
 test("rejects cross-origin, non-JSON, and preflight requests to state-changing endpoints", async (t) => {
