@@ -310,6 +310,10 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved, refer
     api(CONFIG_API).then(setSetup).catch(() => {});
   }, [referenceVersion]);
 
+  const reloadSetup = useCallback(() => {
+    return api(CONFIG_API).then(setSetup).catch((requestError) => setSetup({ ready: false, error: requestError.message }));
+  }, []);
+
   const refresh = useCallback(async (id) => {
     try {
       const next = await api(`${API}/${id}`);
@@ -449,20 +453,32 @@ export function WardrobeImportFlow({ onGarmentApproved, onModeledApproved, refer
       </aside>
       <div className="import-popover-backdrop" data-open={open} onMouseDown={(event) => event.target === event.currentTarget && setOpen(false)}>
         <section className="import-popover" role="dialog" aria-modal="true" aria-labelledby="import-title">
-          <header className="import-popover__header"><div><p className="import-popover__eyebrow">Wardrobe import</p><h2 className="import-popover__title" id="import-title">{setupRequired ? (!setup.hasModelReference && setup.hasMistralApiKey && setup.hasOpenaiApiKey ? "Add model reference photo" : "Setup required") : uploading.length ? activeStatus.text : readyCount ? `${readyCount} ready for review` : activeStatus?.tone === "error" ? "Import needs attention" : jobs.length ? "Preparing new pieces" : notice?.text || "Add to your wardrobe"}</h2></div><button className="import-icon-button" type="button" onClick={() => setOpen(false)} aria-label="Close import progress"><X size={20} /></button></header>
+          <header className="import-popover__header"><div><p className="import-popover__eyebrow">Wardrobe import</p><h2 className="import-popover__title" id="import-title">{setupRequired ? (!setup.error && !setup.providerError && !setup.hasModelReference && setup.hasMistralApiKey && setup.hasImageApiKey ? "Add model reference photo" : "Setup required") : uploading.length ? activeStatus.text : readyCount ? `${readyCount} ready for review` : activeStatus?.tone === "error" ? "Import needs attention" : jobs.length ? "Preparing new pieces" : notice?.text || "Add to your wardrobe"}</h2></div><button className="import-icon-button" type="button" onClick={() => setOpen(false)} aria-label="Close import progress"><X size={20} /></button></header>
           {error && <p className="import-status is-error" role="alert">{error}</p>}
-          {!jobs.length ? setupRequired ? (
+          {setupRequired ? (
             <div className="import-setup-panel">
-              {(!setup.hasMistralApiKey || !setup.hasOpenaiApiKey) && (
+              {setup.error ? (
                 <div className="import-drop-target import-setup-warning">
                   <WarningCircle size={30} />
-                  <h2>API keys required</h2>
-                  <p>Add {[!setup.hasMistralApiKey && "MISTRAL_API_KEY", !setup.hasOpenaiApiKey && "OPENAI_API_KEY"].filter(Boolean).map((name) => <code key={name}>{name} </code>)} to <code>.env</code>, then restart the server.</p>
+                  <h2>Could not load setup status</h2>
+                  <p>{setup.error}. Check that the server is running and reachable, then retry.</p>
+                  <button type="button" className="import-button" onClick={reloadSetup}>Retry</button>
                 </div>
+              ) : (
+                <>
+                  {setup.providerError && <p className="import-status is-error" role="alert">{setup.providerError}</p>}
+                  {!setup.providerError && (!setup.hasMistralApiKey || !setup.hasImageApiKey) && (
+                    <div className="import-drop-target import-setup-warning">
+                      <WarningCircle size={30} />
+                      <h2>API keys required</h2>
+                      <p>Add {[!setup.hasMistralApiKey && "MISTRAL_API_KEY", !setup.hasImageApiKey && (setup.imageApiKeyEnv || "OPENAI_API_KEY")].filter(Boolean).map((name) => <code key={name}>{name} </code>)} to <code>.env</code>, then restart the server.</p>
+                    </div>
+                  )}
+                  {!setup.hasModelReference && <ModelReferencePicker variant="card" setup={setup} version={referenceVersion} onUpdate={setSetup} onPreview={(src, alt) => setLightbox({ src, alt })} />}
+                </>
               )}
-              {!setup.hasModelReference && <ModelReferencePicker variant="card" setup={setup} version={referenceVersion} onUpdate={setSetup} onPreview={(src, alt) => setLightbox({ src, alt })} />}
             </div>
-          ) : uploading.length ? (
+          ) : !jobs.length ? uploading.length ? (
             <div className="import-analyzing" role="status" aria-live="polite">
               <div className="import-analyzing__previews">{uploading.slice(0, 4).map((item) => <img key={item.id} src={item.dataUrl} alt={item.name} />)}</div>
               <SpinnerGap size={28} className="import-spinner" aria-hidden="true" />

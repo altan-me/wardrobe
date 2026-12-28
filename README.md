@@ -8,7 +8,7 @@ Your wardrobe, extracted and organized with AI.
 [![Node 26 LTS+](https://img.shields.io/badge/node-26%20LTS%2B-191919?style=flat-square)](package.json)
 
 Forked from **[tandpfun/wardrobe](https://github.com/tandpfun/wardrobe)** by [@thijs](https://x.com/thijs) ([original post](https://x.com/thijs/status/2076812846793650485)).
-This fork uses **Mistral vision** for garment detection, **OpenAI `gpt-image`** for cutouts and modeled photos, and adds crop editing, outfit building, color themes, and a distroless Docker image.
+This fork uses **Mistral vision** for garment detection, **OpenAI `gpt-image`** (or **Google Gemini Nano Banana 3** via `IMAGE_PROVIDER=gemini`) for cutouts and modeled photos, and adds crop editing, outfit building, color themes, and a distroless Docker image.
 
 </div>
 
@@ -18,7 +18,7 @@ This fork uses **Mistral vision** for garment detection, **OpenAI `gpt-image`** 
 
 ## Quick start
 
-Prerequisites: **Node.js 26 LTS or newer**, a Mistral API key, and an OpenAI API key (OpenAI API billing is separate from a ChatGPT subscription).
+Prerequisites: **Node.js 26 LTS or newer**, a Mistral API key, and an image-generation API key — either an **OpenAI API key** (default; billing is separate from a ChatGPT subscription) or a **paid Google Gemini API key** when `IMAGE_PROVIDER=gemini`.
 
 ```bash
 git clone https://github.com/altan-me/wardrobe.git
@@ -27,7 +27,7 @@ npm install
 cp .env.example .env
 ```
 
-1. Fill in `MISTRAL_API_KEY` and `OPENAI_API_KEY` in `.env`, and set a strong `AUTH_PASSWORD` of at least 8 characters (login username defaults to `admin`, override with `AUTH_USERNAME`). The server refuses to start without a valid `AUTH_PASSWORD`.
+1. Fill in `MISTRAL_API_KEY` and `OPENAI_API_KEY` in `.env` (or set `IMAGE_PROVIDER=gemini` and `GEMINI_API_KEY` instead of `OPENAI_API_KEY`), and set a strong `AUTH_PASSWORD` of at least 8 characters (login username defaults to `admin`, override with `AUTH_USERNAME`). The server refuses to start without a valid `AUTH_PASSWORD`.
 2. Start the dev server and open [http://localhost:5173](http://localhost:5173) (or `http://<your-LAN-IP>:5173` from another device):
 
 ```bash
@@ -40,7 +40,7 @@ The model reference photo (used for modeled photos of you) can either be placed 
 
 - **Photo import (drag, drop, paste, or file picker):** Mistral vision detects each garment, category, colors, and detail tags with live progress feedback.
 - **Adjustable crops:** Auto-crops are shown on the original photo with drag-to-move, corner resize, live preview, and reset-to-auto before generation (re-cropping is local and free).
-- **Clean cutouts & modeled photos:** OpenAI `gpt-image` creates product cutouts (cleaned locally with chroma-key removal and an edge-tolerance fallback slider) and modeled previews of you wearing the item. Click any review image to enlarge it.
+- **Clean cutouts & modeled photos:** OpenAI `gpt-image` or Gemini Nano Banana 3 (`IMAGE_PROVIDER=gemini`) creates product cutouts (cleaned locally with chroma-key removal and an edge-tolerance fallback slider) and modeled previews of you wearing the item. Click any review image to enlarge it.
 - **Wardrobe gallery:** Filter by category, edit names/tags/colors (with image color picker and palette extraction), and save everything to `data/library.json`.
 - **Outfit ideas:** Click **Create outfit**, pick 2–8 pieces across categories, and save to the **Outfits** tab — optionally generating a modeled photo of yourself wearing the full combination. Outfit records are saved in `data/looks.json` and generated images in `data/outfit-images/`; deleting an outfit never deletes your clothes.
 - **Hamburger menu:** Switch between **Default** and **Soft pink** themes (saved per browser), and preview (click to enlarge) or replace your model reference photo anytime.
@@ -54,7 +54,11 @@ All settings live in `.env` (never committed; restart `npm run dev` after editin
 | `AUTH_PASSWORD` | **Required** | Single-user login password (min 8 characters; app refuses to start if unset or too short) |
 | `AUTH_USERNAME` | `admin` | Single-user login username |
 | `MISTRAL_API_KEY` | Required (web UI) | Garment detection and tagging |
-| `OPENAI_API_KEY` | Required | Cutout and modeled photo generation (and agent skills) |
+| `IMAGE_PROVIDER` | `openai` | Image generation backend for the web app: `openai` or `gemini` (Gemini Nano Banana 3). Agent skills stay on OpenAI |
+| `OPENAI_API_KEY` | Required when `IMAGE_PROVIDER=openai` | Cutout and modeled photo generation (and agent skills) |
+| `GEMINI_API_KEY` | Required when `IMAGE_PROVIDER=gemini` | Google Gemini API key (**paid tier only** for `gemini-nano-banana-3`; `GOOGLE_API_KEY` also accepted as fallback) |
+| `GEMINI_IMAGE_MODEL` | `gemini-nano-banana-3` | Gemini image model ID |
+| `GEMINI_IMAGE_SIZE` | `1K` | Gemini output resolution (`1K`, `2K`, `4K`, `8K` on Nano Banana 3 — `1K` is cheapest at ~$0.034/image; `2K` ~$0.05) |
 | `MISTRAL_VISION_MODEL` | `mistral-large-4` | Vision model (`mistral-small-latest` or `mistral-5-flash` for cheaper/faster options) |
 | `MISTRAL_VISION_REASONING_EFFORT` | `high` | Reasoning effort (`low`/`medium`/`high` for Large 4; `none`/`high` for Small 4; `low`/`high`/`max` for `mistral-5-flash` — it does not accept `medium` or `none`) |
 | `OPENAI_IMAGE_MODEL` | `gpt-image-2` | Image generation/edit model |
@@ -63,14 +67,14 @@ All settings live in `.env` (never committed; restart `npm run dev` after editin
 | `WARDROBE_DATA_DIR` | `data` | Local data directory |
 | `PORT` | `3000` (prod server) | Port for `npm start` and container runtime |
 | `HOST` | `0.0.0.0` | Bind address (`127.0.0.1` to restrict to this machine only) |
-| `MISTRAL_API_BASE_URL` / `OPENAI_API_BASE_URL` | Official API URLs | Optional custom endpoint overrides |
+| `MISTRAL_API_BASE_URL` / `OPENAI_API_BASE_URL` / `GEMINI_API_BASE_URL` | Official API URLs | Optional custom endpoint overrides |
 
 **Privacy & security notes:**
 - **Single-user session login:** All `/api/` routes (including photos and generation endpoints) require a signed-in session. Sessions use an `HttpOnly`, `SameSite=Lax` cookie (`Secure` is added automatically over HTTPS) and **do not expire** — they persist in `data/.auth-sessions.json` across server and container restarts, and the browser cookie's 400-day lifetime (browser maximum) is refreshed every time the app opens. You stay signed in until you tap **Sign out** (hamburger menu) or change `AUTH_PASSWORD`. Passwords are checked with `scrypt` + constant-time comparison, and logins are rate-limited (5 failures per 5 minutes per IP). Cross-origin `Origin` / `Sec-Fetch-Site` headers and non-JSON bodies on state-changing requests are rejected as CSRF protection.
 - **LAN HTTP is not encrypted:** Traffic between your phone and the server on `http://<lan-ip>:3000` is plain HTTP, so use it on a trusted home network — not public Wi-Fi. Never port-forward port `3000` directly to the internet; for access away from home use [Tailscale](https://tailscale.com/) or an HTTPS reverse proxy in front of it.
 - For loopback-only use, set `HOST=127.0.0.1` and map Docker with `-p 127.0.0.1:3000:3000`.
-- "Local-first" means **stored locally on your machine** (`data/` and `.env` are gitignored), not offline: photos are sent to Mistral for analysis and OpenAI for image generation.
-- Vision analysis costs fractions of a cent per photo; image generation is the main cost and scales with `OPENAI_IMAGE_QUALITY` and regenerations.
+- "Local-first" means **stored locally on your machine** (`data/` and `.env` are gitignored), not offline: photos are sent to Mistral for analysis and to OpenAI or Google Gemini (whichever `IMAGE_PROVIDER` selects) for image generation.
+- Vision analysis costs fractions of a cent per photo; image generation is the main cost and scales with `OPENAI_IMAGE_QUALITY` / `GEMINI_IMAGE_SIZE` and regenerations.
 
 ## Scripts
 
@@ -93,7 +97,7 @@ Details: [import-clothes/SKILL.md](.agents/skills/import-clothes/SKILL.md), [gen
 
 ## Docker image (CI → GHCR)
 
-[`.github/workflows/container.yml`](.github/workflows/container.yml) runs `npm run check` on Node 26 LTS and builds a `linux/amd64` image from `gcr.io/distroless/nodejs26-debian13:nonroot` (no shell or package manager, runs as non-root UID `65532`, runtime dependencies limited to `sharp` and ~4 server `.mjs` files — no Vite or React).
+[`.github/workflows/container.yml`](.github/workflows/container.yml) runs `npm run check` on Node 26 LTS and builds a `linux/amd64` image from `gcr.io/distroless/nodejs26-debian13:nonroot` (no shell or package manager, runs as non-root UID `65532`, runtime dependencies limited to `sharp` and 5 server `.mjs` files — no Vite or React).
 
 - Pushes to `ghcr.io/<owner>/wardrobe` on `main` (`:latest`, `:sha-...`) and `v*` tags, using the built-in `GITHUB_TOKEN`. PRs run tests and build the image without pushing.
 - `.env` and `data/` are excluded via `.dockerignore` — secrets and personal photos are never baked into the image.
@@ -101,7 +105,7 @@ Details: [import-clothes/SKILL.md](.agents/skills/import-clothes/SKILL.md), [gen
 
 ### Run on your LAN and open on your phone
 
-1. Make sure `.env` has `MISTRAL_API_KEY`, `OPENAI_API_KEY`, and a strong `AUTH_PASSWORD` (copy `.env.example` if starting fresh).
+1. Make sure `.env` has `MISTRAL_API_KEY`, an image key (`OPENAI_API_KEY`, or `GEMINI_API_KEY` with `IMAGE_PROVIDER=gemini`), and a strong `AUTH_PASSWORD` (copy `.env.example` if starting fresh).
 2. Build and start with Docker Compose (included `docker-compose.yml` publishes port `3000` on all interfaces and persists data in a named volume):
 
    ```bash

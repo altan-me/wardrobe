@@ -114,7 +114,7 @@ export function OutfitViewer({ outfit, pieces, onClose, onSave, onDelete, onGene
               : <div className="outfit-viewer-preview-empty"><Collage pieces={pieces} className="outfit-collage--large" /><p>No modeled photo yet. Save this idea as is, or generate a photo of yourself wearing it below.</p></div>}
 
             {statusMsg && <p className={`outfit-status-banner${statusMsg === "Changes saved." ? "" : " is-error"}`} role="status">{statusMsg}</p>}
-            {!statusMsg && generating && <p className="outfit-status-banner" role="status">Generating your modeled look with OpenAI… this can take 30–90 seconds.</p>}
+            {!statusMsg && generating && <p className="outfit-status-banner" role="status">Generating your modeled look… this can take 30–90 seconds.</p>}
             {!statusMsg && !generating && outfit.status === "failed" && outfit.error && <p className="outfit-status-banner is-error" role="alert">{outfit.error}</p>}
 
             <div className="outfit-fields">
@@ -139,7 +139,7 @@ export function OutfitViewer({ outfit, pieces, onClose, onSave, onDelete, onGene
               <button type="button" className="primary-button outfit-generate-button" onClick={handleGenerate} disabled={generating || busyLocal}>
                 {generating ? "Generating…" : outfit.modeledImage ? "Regenerate modeled photo" : "Generate modeled photo"}
               </button>
-              <p className="outfit-hint">Uses your data/model-reference.png photo and these pieces with OpenAI gpt-image. Tip: set OPENAI_IMAGE_QUALITY=medium in .env for cheaper runs.</p>
+              <p className="outfit-hint">Uses your model reference photo and these pieces with your configured image provider (IMAGE_PROVIDER in .env). For OpenAI, OPENAI_IMAGE_QUALITY=medium lowers cost.</p>
             </div>
 
             <div className="viewer-actions">

@@ -4,6 +4,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { analyzeGarments, DEFAULT_MISTRAL_BASE_URL, DEFAULT_VISION_MODEL } from "./mistral-api.mjs";
 import { DEFAULT_OPENAI_BASE_URL, DEFAULT_OPENAI_IMAGE_MODEL, editOpenAIImage } from "./openai-image.mjs";
+import { DEFAULT_GEMINI_BASE_URL, DEFAULT_GEMINI_IMAGE_MODEL, editGeminiImage } from "./gemini-image.mjs";
 import { isSameOrigin } from "./auth.mjs";
 
 const API_ROOT = "/api/import/jobs";
@@ -311,6 +312,42 @@ export function wardrobeImportApi(options = {}) {
   const setting = (name, fallback = "") => options.env?.[name] || process.env[name] || fallback;
   const mistralBaseUrl = () => setting("MISTRAL_API_BASE_URL", DEFAULT_MISTRAL_BASE_URL).replace(/\/$/, "");
   const openaiBaseUrl = () => setting("OPENAI_API_BASE_URL", DEFAULT_OPENAI_BASE_URL).replace(/\/$/, "");
+  const providerSetting = () => (setting("IMAGE_PROVIDER", "openai") || "openai").trim().toLowerCase();
+  const imageProviderError = () => {
+    const value = providerSetting();
+    return value === "openai" || value === "gemini" ? null : `Unknown IMAGE_PROVIDER "${providerSetting()}" in .env (expected "openai" or "gemini")`;
+  };
+  const imageProvider = () => (providerSetting() === "gemini" ? "gemini" : "openai");
+  const imageKeyEnv = () => (imageProvider() === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY");
+  const imageKey = () => (imageProvider() === "gemini" ? setting("GEMINI_API_KEY") || setting("GOOGLE_API_KEY") : setting("OPENAI_API_KEY")).trim();
+
+  // Single dispatch point so all three generation flows share the selected image provider.
+  async function editImage({ prompt, images, size }) {
+    const providerError = imageProviderError();
+    if (providerError) throw new Error(providerError);
+    const key = imageKey();
+    if (!key) throw new Error(`${imageKeyEnv()} is not configured`);
+    if (imageProvider() === "gemini") {
+      return editGeminiImage({
+        key,
+        baseUrl: setting("GEMINI_API_BASE_URL", DEFAULT_GEMINI_BASE_URL).replace(/\/$/, ""),
+        model: setting("GEMINI_IMAGE_MODEL", DEFAULT_GEMINI_IMAGE_MODEL),
+        imageSize: setting("GEMINI_IMAGE_SIZE", "1K"),
+        prompt,
+        images,
+        size,
+      });
+    }
+    return editOpenAIImage({
+      key,
+      baseUrl: openaiBaseUrl(),
+      model: setting("OPENAI_IMAGE_MODEL", DEFAULT_OPENAI_IMAGE_MODEL),
+      quality: setting("OPENAI_IMAGE_QUALITY", "high"),
+      prompt,
+      images,
+      size,
+    });
+  }
 
   // Default inside dataDir so the reference photo persists in the container's data volume.
   function modelReferencePath() {
@@ -319,8 +356,10 @@ export function wardrobeImportApi(options = {}) {
   }
 
   async function setupStatus() {
+    const providerError = imageProviderError();
     const hasMistralApiKey = Boolean(setting("MISTRAL_API_KEY").trim());
     const hasOpenaiApiKey = Boolean(setting("OPENAI_API_KEY").trim());
+    const hasImageApiKey = !providerError && Boolean(imageKey());
     const fullReferencePath = modelReferencePath();
     const relReference = path.relative(root, fullReferencePath);
     let hasModelReference = false;
@@ -330,10 +369,14 @@ export function wardrobeImportApi(options = {}) {
       if (error.code !== "ENOENT") throw error;
     }
     return {
-      ready: hasMistralApiKey && hasOpenaiApiKey && hasModelReference,
-      hasApiKey: hasMistralApiKey && hasOpenaiApiKey,
+      ready: hasMistralApiKey && hasImageApiKey && hasModelReference,
+      hasApiKey: hasMistralApiKey && hasImageApiKey,
       hasMistralApiKey,
       hasOpenaiApiKey,
+      hasImageApiKey,
+      imageApiKeyEnv: imageKeyEnv(),
+      imageProvider: imageProvider(),
+      providerError,
       hasModelReference,
       modelReference: relReference && !relReference.startsWith("..") && !path.isAbsolute(relReference) ? relReference : fullReferencePath,
     };
@@ -405,8 +448,7 @@ export function wardrobeImportApi(options = {}) {
 
   async function runOutfitGeneration(outfitId, extraPrompt) {
     try {
-      const key = setting("OPENAI_API_KEY");
-      if (!key) throw new Error("OPENAI_API_KEY is not configured");
+      if (!imageKey()) throw new Error(`${imageKeyEnv()} is not configured`);
       const modelPath = modelReferencePath();
       let modelData;
       try { modelData = await readFile(modelPath); }
@@ -434,11 +476,7 @@ export function wardrobeImportApi(options = {}) {
         extraPrompt ? `Additional direction: ${extraPrompt}` : "",
       ].filter(Boolean).join("\n\n");
 
-      const bytes = await editOpenAIImage({
-        key,
-        baseUrl: openaiBaseUrl(),
-        model: setting("OPENAI_IMAGE_MODEL", DEFAULT_OPENAI_IMAGE_MODEL),
-        quality: setting("OPENAI_IMAGE_QUALITY", "high"),
+      const bytes = await editImage({
         size: "1024x1024",
         images: [modelData, ...garmentBuffers],
         prompt,
@@ -518,17 +556,13 @@ export function wardrobeImportApi(options = {}) {
       try {
         const dir = path.join(jobsDir, current.id);
         const output = path.join(dir, `${stageName}-${stage.attempts}.png`);
-        const key = setting("OPENAI_API_KEY");
-        if (!key) throw new Error("OPENAI_API_KEY is not configured");
-        const imageModel = setting("OPENAI_IMAGE_MODEL", DEFAULT_OPENAI_IMAGE_MODEL);
-        const imageQuality = setting("OPENAI_IMAGE_QUALITY", "high");
         const sourceFile = stageName === "garment" && current.internal?.cropFile ? current.internal.cropFile : current.internal?.originalFile || "original.png";
         const originalData = await readFile(path.join(dir, sourceFile));
         let bytes;
         if (stageName === "garment") {
           chromaKeyUsed = chooseChromaKey(current.metadata.color);
           const basePrompt = options.garmentPrompt || buildGarmentPrompt(current.metadata, chromaKeyUsed);
-          bytes = await editOpenAIImage({ key, baseUrl: openaiBaseUrl(), model: imageModel, quality: imageQuality, size: "1024x1024", images: [originalData], prompt: current.stages.garment.prompt ? `${basePrompt}\nUser regeneration direction: ${current.stages.garment.prompt}` : basePrompt });
+          bytes = await editImage({ size: "1024x1024", images: [originalData], prompt: current.stages.garment.prompt ? `${basePrompt}\nUser regeneration direction: ${current.stages.garment.prompt}` : basePrompt });
           if (!(await loadJob(current.id))) return; // Job deleted mid-generation; discard result.
           const rawName = `${stageName}-${stage.attempts}-source.png`;
           await writeFile(path.join(dir, rawName), bytes);
@@ -549,7 +583,7 @@ export function wardrobeImportApi(options = {}) {
             throw error;
           }
           const basePrompt = options.modeledPrompt || "Create a professional horizontal 3:2 editorial fashion photograph of the person in Image 1 wearing the exact garment from Image 2. Preserve the person's recognizable identity, face, hair, age and proportions. Preserve every garment color, material, fit, construction, graphic, logo and distinctive detail. Keep the complete featured item clearly visible and unobstructed, use understated neutral supporting clothes, realistic anatomy, natural light, authentic fabric, a tasteful real-world setting, and leave environmental space around the model. No text, watermark, product mockup, or synthetic appearance.";
-          bytes = await editOpenAIImage({ key, baseUrl: openaiBaseUrl(), model: imageModel, quality: imageQuality, size: "1536x1024", images: [modelData, garmentData], prompt: current.stages.modeled.prompt ? `${basePrompt}\nUser regeneration direction: ${current.stages.modeled.prompt}` : basePrompt });
+          bytes = await editImage({ size: "1536x1024", images: [modelData, garmentData], prompt: current.stages.modeled.prompt ? `${basePrompt}\nUser regeneration direction: ${current.stages.modeled.prompt}` : basePrompt });
         }
         const fresh = await loadJob(current.id);
         if (!fresh) return; // Job deleted mid-generation; discard result without resurrecting its folder.
@@ -696,10 +730,13 @@ export function wardrobeImportApi(options = {}) {
       }
       if (url.pathname === API_ROOT && req.method === "POST") {
         const setup = await setupStatus();
+        if (setup.providerError) {
+          return json(res, 503, { error: `Setup required: ${setup.providerError}` });
+        }
         if (!setup.ready) {
           const missing = [
             !setup.hasMistralApiKey && "MISTRAL_API_KEY in .env",
-            !setup.hasOpenaiApiKey && "OPENAI_API_KEY in .env",
+            !setup.hasImageApiKey && `${setup.imageApiKeyEnv} in .env`,
             !setup.hasModelReference && `a PNG photo of yourself at ${setup.modelReference}`,
           ].filter(Boolean).join(" and ");
           return json(res, 503, { error: `Setup required: add ${missing}, then restart the app.` });
@@ -775,8 +812,11 @@ export function wardrobeImportApi(options = {}) {
             if (!runningOutfit) return json(res, 404, { error: "Outfit not found" });
             return json(res, 202, runningOutfit);
           }
-          if (!setting("OPENAI_API_KEY").trim()) {
-            return json(res, 503, { error: "Add OPENAI_API_KEY to .env, then restart the app, to generate modeled outfit photos." });
+          if (imageProviderError()) {
+            return json(res, 503, { error: imageProviderError() });
+          }
+          if (!imageKey()) {
+            return json(res, 503, { error: `Add ${imageKeyEnv()} to .env, then restart the app, to generate modeled outfit photos.` });
           }
           try { await stat(modelReferencePath()); }
           catch { return json(res, 503, { error: "Upload a model reference photo in the web UI (or add data/model-reference.png) to generate modeled outfits." }); }
