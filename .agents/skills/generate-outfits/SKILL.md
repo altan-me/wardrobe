@@ -17,7 +17,7 @@ Do the workflow end to end after receiving the count. Do not stop after returnin
 
 ## Requirements
 
-- Generate all modeled outfit images with the repo's bundled CLI `node scripts/image-tool.mjs` (run from the repository root), which calls OpenAI's Images Edit API (`gpt-image-2` by default).
+- Generate all modeled outfit images with the repo's bundled CLI `bun scripts/image-tool.mjs` (run from the repository root), which calls OpenAI's Images Edit API (`gpt-image-2` by default).
 - Require `OPENAI_API_KEY` in `.env` (the CLI loads `.env` automatically) or the environment before generating any image.
 - Require `data/library.json`, enough tops and bottoms for the requested count, and a local identity reference at `data/model-reference.png` or `WARDROBE_MODEL_REFERENCE`.
 - Keep every source garment and identity image local and unchanged.
@@ -100,7 +100,7 @@ Rotate restrained warm, natural settings across the collection while keeping one
 Create one square 1:1 modeled PNG per outfit with `scripts/image-tool.mjs edit --size 1024x1024`. Save working outputs outside `data/` until they pass review. Use the smallest valid set of references for each call and never omit a selected garment. Pass `--image` flags in the exact order from step 3 (identity reference first, then top, bottom, optional outer layer, optional shoes/accessory): each `--image` becomes a native OpenAI input image (`Image 1`, `Image 2`, …) in that order. In the filled prompt, keep `Image N` labels matching the `--image` flags you actually pass (e.g. no outer layer means shoes are `Image 4`).
 
 ```bash
-node scripts/image-tool.mjs edit \
+bun scripts/image-tool.mjs edit \
   --size 1024x1024 \
   --image "<identity reference>" \
   --image "<top cutout>" \

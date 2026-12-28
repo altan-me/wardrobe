@@ -19,7 +19,7 @@ Default to direct database import when the user asks to add clothes to Wardrobe.
 
 ## Rules
 
-- Generate and edit images with the bundled CLI `node scripts/image-tool.mjs` (run from the repository root), which calls OpenAI's Images Edit API (`gpt-image-2` by default) and local chroma cleanup.
+- Generate and edit images with the bundled CLI `bun scripts/image-tool.mjs` (run from the repository root), which calls OpenAI's Images Edit API (`gpt-image-2` by default) and local chroma cleanup.
 - Preserve every source image unchanged.
 - Produce one clothing item per PNG, except an established matching pair such as shoes.
 - Remove the wearer, skin, hair, mannequin, hanger, props, other layers, and scene.
@@ -99,7 +99,7 @@ Use `scripts/image-tool.mjs edit` with the primary crop (`Image 1` in the prompt
 Default to `#00ff00`; use `#ff00ff` for green garments unless magenta is prominent. Otherwise choose a maximally distant saturated RGB key. Never use a key color present in the garment.
 
 ```bash
-node scripts/image-tool.mjs edit \
+bun scripts/image-tool.mjs edit \
   --image "$WORK/crops/SLUG-primary.jpg" \
   --size 1024x1024 \
   --prompt "Asset type: ecommerce catalog product cutout. Input image: The reference photograph shows the exact garment, either by itself or worn by a person. Reconstruct ONLY the complete empty <item> as a clean, front-facing ecommerce catalog product photograph. Remove the wearer and every other garment, object, and background element. Preserve exact primary color <COLOR> (<material/texture>), silhouette, neckline, sleeves, fastenings, pattern, and legible details: <details>. Omit uncertain logos or text. Centered straight-on product view with generous even padding, entire item inside the frame. Perfectly flat, absolutely uniform solid <KEY_HEX> chroma-key background edge-to-edge. No shadows, gradients, floor, reflection, or watermark." \
@@ -113,7 +113,7 @@ Save generated chroma images to `$WORK/chroma/SLUG.png`. Compare every result ag
 Remove the chroma key locally with the repo's bundled cleanup pipeline (no extra AI call):
 
 ```bash
-node scripts/image-tool.mjs chroma \
+bun scripts/image-tool.mjs chroma \
   --input "$WORK/chroma/SLUG.png" \
   --key "#00ff00" \
   --tolerance 46 \
@@ -144,7 +144,7 @@ Use `data/model-reference.png` as the identity reference unless `WARDROBE_MODEL_
 For every accepted cutout, run `scripts/image-tool.mjs edit` with the identity image first (`--image` 1 -> `Image 1`) and the exact garment PNG second (`--image` 2 -> `Image 2`). Save a horizontal 3:2 PNG (`--size 1536x1024`) as `$WORK/modeled/SLUG.png` and set `modeledFile` to `SLUG.png` in the manifest.
 
 ```bash
-node scripts/image-tool.mjs edit \
+bun scripts/image-tool.mjs edit \
   --image "<identity reference path>" \
   --image "$WORK/items/SLUG.png" \
   --size 1536x1024 \
@@ -175,7 +175,7 @@ Show the user the accepted item count and names before writing when their origin
 Run the bundled deterministic importer from the repository root:
 
 ```bash
-node .agents/skills/import-clothes/scripts/import-to-wardrobe.mjs \
+bun .agents/skills/import-clothes/scripts/import-to-wardrobe.mjs \
   --items "$WORK/items" \
   --modeled "$WORK/modeled" \
   --manifest "$WORK/manifest.json"

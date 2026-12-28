@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -14,8 +14,8 @@ catch (error) { if (error.code !== "ENOENT") throw error; }
 function usage(message) {
   if (message) console.error(`Error: ${message}\n`);
   console.error(`Usage:
-  node scripts/image-tool.mjs edit --image <path> [--image <path> ...] --prompt <text> --out <path.png> [--size 1024x1024|1536x1024|1024x1536] [--quality high|medium|low]
-  node scripts/image-tool.mjs chroma --input <path.png> --out <path.png> [--key "#00ff00"] [--tolerance <18-110>]
+  bun scripts/image-tool.mjs edit --image <path> [--image <path> ...] --prompt <text> --out <path.png> [--size 1024x1024|1536x1024|1024x1536] [--quality high|medium|low]
+  bun scripts/image-tool.mjs chroma --input <path.png> --out <path.png> [--key "#00ff00"] [--tolerance <18-110>]
 
 Environment: OPENAI_API_KEY (read from .env when present), OPENAI_IMAGE_MODEL, OPENAI_IMAGE_QUALITY, OPENAI_API_BASE_URL (optional)`);
   process.exit(message ? 1 : 0);

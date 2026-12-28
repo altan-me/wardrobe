@@ -4,8 +4,11 @@
 
 Your wardrobe, extracted and organized with AI.
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-191919?style=flat-square)](LICENSE)
-[![Node 26 LTS+](https://img.shields.io/badge/node-26%20LTS%2B-191919?style=flat-square)](package.json)
+[![License: MIT](https://img.shields.io/badge/license-MIT-191919?style=flat-square)](LICENSE) [![Bun 1.3+](https://img.shields.io/badge/bun-1.3%2B-191919?style=flat-square&logo=bun&logoColor=FBF0DF)](package.json) [![CI](https://img.shields.io/github/actions/workflow/status/altan-me/wardrobe/container.yml?style=flat-square)](https://github.com/altan-me/wardrobe/actions/workflows/container.yml)
+<br>
+[![React 19](https://img.shields.io/badge/react-19.2-191919?style=flat-square&logo=react&logoColor=61DAFB)](package.json) [![Vite 8](https://img.shields.io/badge/vite-8-191919?style=flat-square&logo=vite&logoColor=646CFF)](package.json) [![Docker](https://img.shields.io/badge/docker-distroless%20nonroot-191919?style=flat-square&logo=docker&logoColor=2496ED)](Dockerfile)
+<br>
+[![Mistral Vision](https://img.shields.io/badge/Mistral-vision-191919?style=flat-square&logo=mistralai&logoColor=FF7000)](#configuration) [![OpenAI gpt-image](https://img.shields.io/badge/OpenAI-gpt--image-191919?style=flat-square&logo=openai&logoColor=white)](#configuration) [![Google Gemini Nano Banana 3](https://img.shields.io/badge/Gemini-Nano%20Banana%203-191919?style=flat-square&logo=googlegemini&logoColor=white)](#configuration)
 
 Forked from **[tandpfun/wardrobe](https://github.com/tandpfun/wardrobe)** by [@thijs](https://x.com/thijs) ([original post](https://x.com/thijs/status/2076812846793650485)).
 This fork uses **Mistral vision** for garment detection, **OpenAI `gpt-image`** (or **Google Gemini Nano Banana 3** via `IMAGE_PROVIDER=gemini`) for cutouts and modeled photos, and adds crop editing, outfit building, color themes, and a distroless Docker image.
@@ -18,12 +21,12 @@ This fork uses **Mistral vision** for garment detection, **OpenAI `gpt-image`** 
 
 ## Quick start
 
-Prerequisites: **Node.js 26 LTS or newer**, a Mistral API key, and an image-generation API key — either an **OpenAI API key** (default; billing is separate from a ChatGPT subscription) or a **paid Google Gemini API key** when `IMAGE_PROVIDER=gemini`.
+Prerequisites: **Bun 1.3 or newer**, a Mistral API key, and an image-generation API key — either an **OpenAI API key** (default; billing is separate from a ChatGPT subscription) or a **paid Google Gemini API key** when `IMAGE_PROVIDER=gemini`.
 
 ```bash
 git clone https://github.com/altan-me/wardrobe.git
 cd wardrobe
-npm install
+bun install
 cp .env.example .env
 ```
 
@@ -31,7 +34,7 @@ cp .env.example .env
 2. Start the dev server and open [http://localhost:5173](http://localhost:5173) (or `http://<your-LAN-IP>:5173` from another device):
 
 ```bash
-npm run dev
+bun run dev
 ```
 
 The model reference photo (used for modeled photos of you) can either be placed at `data/model-reference.png` beforehand **or uploaded right in the web UI** — click the import button when prompted, choose a photo, and save. It is normalized to PNG and written to `data/model-reference.png` immediately (no restart needed). You can also replace or remove it anytime at the bottom of the import panel. Servers bind to `0.0.0.0` (all interfaces) by default so phones and other LAN devices can connect; override with `HOST` if you want loopback-only.
@@ -47,7 +50,7 @@ The model reference photo (used for modeled photos of you) can either be placed 
 
 ## Configuration
 
-All settings live in `.env` (never committed; restart `npm run dev` after editing `.env`).
+All settings live in `.env` (never committed; restart `bun run dev` after editing `.env`).
 
 | Variable | Code default (when unset) | Purpose |
 | --- | --- | --- |
@@ -65,7 +68,7 @@ All settings live in `.env` (never committed; restart `npm run dev` after editin
 | `OPENAI_IMAGE_QUALITY` | `high` | Image quality (`low`/`medium`/`high` — use `medium` to spend less while testing) |
 | `WARDROBE_MODEL_REFERENCE` | `data/model-reference.png` | Path to your identity reference photo |
 | `WARDROBE_DATA_DIR` | `data` | Local data directory |
-| `PORT` | `3000` (prod server) | Port for `npm start` and container runtime |
+| `PORT` | `3000` (prod server) | Port for `bun start` and container runtime |
 | `HOST` | `0.0.0.0` | Bind address (`127.0.0.1` to restrict to this machine only) |
 | `MISTRAL_API_BASE_URL` / `OPENAI_API_BASE_URL` / `GEMINI_API_BASE_URL` | Official API URLs | Optional custom endpoint overrides |
 
@@ -82,9 +85,9 @@ The table lists the code defaults used when a variable is unset. `.env.example` 
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Development server with Vite HMR (`http://localhost:5173`) |
-| `npm test` / `npm run check` | Run Node test suite / run tests + production frontend build |
-| `npm run build && npm start` | Build `dist/` and run the standalone Node server (`server.mjs`, no Vite at runtime) on `http://<your-LAN-IP>:3000` (requires `AUTH_PASSWORD` in `.env`) |
+| `bun run dev` | Development server with Vite HMR (`http://localhost:5173`) |
+| `bun test` / `bun run check` | Run the test suite / run tests + production frontend build |
+| `bun run build && bun start` | Build `dist/` and run the standalone Bun server (`server.mjs`, no Vite at runtime) on `http://<your-LAN-IP>:3000` (requires `AUTH_PASSWORD` in `.env`) |
 
 ## Agent skills (optional)
 
@@ -99,7 +102,7 @@ Details: [import-clothes/SKILL.md](.agents/skills/import-clothes/SKILL.md), [gen
 
 ## Docker image (CI → GHCR)
 
-[`.github/workflows/container.yml`](.github/workflows/container.yml) runs `npm run check` on Node 26 LTS and builds a `linux/amd64` image from `gcr.io/distroless/nodejs26-debian13:nonroot` (no shell or package manager, runs as non-root UID `65532`, runtime dependencies limited to `sharp` and the server `.mjs` files — no Vite or React).
+[`.github/workflows/container.yml`](.github/workflows/container.yml) runs `bun run check` on Bun and builds a `linux/amd64` image on `gcr.io/distroless/nodejs26-debian13:nonroot` with the Bun binary copied in (the distroless base provides the `libstdc++` that sharp's native binding needs; no shell, runs as non-root UID `65532`, runtime dependencies limited to `sharp` and the server `.mjs` files — no Vite or React).
 
 - Pushes to `ghcr.io/<owner>/wardrobe` on `main` (`:latest`, `:sha-...`) and `v*` tags, using the built-in `GITHUB_TOKEN`. PRs run tests and build the image without pushing.
 - `.env` and `data/` are excluded via `.dockerignore` — secrets and personal photos are never baked into the image.

@@ -9,7 +9,7 @@ import { createAuth } from "./scripts/auth.mjs";
 const root = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(root, "dist");
 
-// Load local .env for `npm start` without overriding real environment variables (container -e / --env-file still win).
+// Load local .env for `bun start` without overriding real environment variables (container -e / --env-file still win).
 try { process.loadEnvFile(path.join(root, ".env")); } catch (error) { if (error.code !== "ENOENT") throw error; }
 
 // Fail closed: never bind a network port without a login password configured.

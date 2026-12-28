@@ -5,28 +5,27 @@ import { wardrobeImportApi } from "./scripts/import-job-api.mjs";
 import { createAuth } from "./scripts/auth.mjs";
 
 export default defineConfig(({ mode, command }) => {
-  const env = loadEnv(mode, process.cwd(), "");
+  const root = import.meta.dirname;
+  const env = loadEnv(mode, root, "");
   const host = process.env.HOST || env.HOST || "0.0.0.0";
-  const plugins = [react()];
 
+  // createAuth throws if AUTH_PASSWORD is missing — never serve the API unauthenticated.
+  const plugins = [react()];
   if (command === "serve") {
-    // Throws with a clear message if AUTH_PASSWORD is missing — never serve the API unauthenticated.
     const auth = createAuth({
       password: process.env.AUTH_PASSWORD || env.AUTH_PASSWORD,
       username: process.env.AUTH_USERNAME || env.AUTH_USERNAME || "admin",
-      dataDir: path.resolve(process.cwd(), process.env.WARDROBE_DATA_DIR || env.WARDROBE_DATA_DIR || "data"),
+      dataDir: path.resolve(root, process.env.WARDROBE_DATA_DIR || env.WARDROBE_DATA_DIR || "data"),
     });
-    // Must precede wardrobeImportApi so /api/import/* is guarded first.
+    // Auth must precede wardrobeImportApi so /api/import/* is guarded first.
     plugins.push({
       name: "wardrobe-auth",
       configureServer(server) { server.middlewares.use(auth.middleware); },
       configurePreviewServer(server) { server.middlewares.use(auth.middleware); },
     });
   }
-
   plugins.push(wardrobeImportApi({ env }));
 
-  const root = process.cwd();
   const dataDir = path.resolve(root, process.env.WARDROBE_DATA_DIR || env.WARDROBE_DATA_DIR || "data");
   const configuredReference = (process.env.WARDROBE_MODEL_REFERENCE || env.WARDROBE_MODEL_REFERENCE || "").trim();
   const modelReference = configuredReference ? path.resolve(root, configuredReference) : path.join(dataDir, "model-reference.png");
@@ -43,6 +42,7 @@ export default defineConfig(({ mode, command }) => {
   deny.push(absoluteGlob(modelReference));
 
   return {
+    root,
     optimizeDeps: {
       include: ["react", "react-dom/client"],
     },
