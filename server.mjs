@@ -15,7 +15,11 @@ try { process.loadEnvFile(path.join(root, ".env")); } catch (error) { if (error.
 // Fail closed: never bind a network port without a login password configured.
 let auth;
 try {
-  auth = createAuth({ password: process.env.AUTH_PASSWORD, username: process.env.AUTH_USERNAME });
+  auth = createAuth({
+    password: process.env.AUTH_PASSWORD,
+    username: process.env.AUTH_USERNAME,
+    dataDir: path.resolve(root, process.env.WARDROBE_DATA_DIR || "data"),
+  });
 } catch (error) {
   console.error(error.message);
   process.exit(1);

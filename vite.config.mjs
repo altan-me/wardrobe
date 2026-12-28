@@ -1,3 +1,4 @@
+import path from "node:path";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { wardrobeImportApi } from "./scripts/import-job-api.mjs";
@@ -13,6 +14,7 @@ export default defineConfig(({ mode, command }) => {
     const auth = createAuth({
       password: process.env.AUTH_PASSWORD || env.AUTH_PASSWORD,
       username: process.env.AUTH_USERNAME || env.AUTH_USERNAME || "admin",
+      dataDir: path.resolve(process.cwd(), process.env.WARDROBE_DATA_DIR || env.WARDROBE_DATA_DIR || "data"),
     });
     // Must precede wardrobeImportApi so /api/import/* is guarded first.
     plugins.push({

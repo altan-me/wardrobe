@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { createAuth, isSameOrigin } from "./auth.mjs";
 
@@ -149,6 +152,50 @@ test("session lifecycle: API guarded, login issues HttpOnly cookie, logout revok
     ip: "192.168.1.32",
   });
   assert.match(secureLogin.headers["Set-Cookie"], /; Secure/);
+});
+
+test("persisted sessions survive restarts with no expiry, refresh cookie on session check, and honor logout and password changes", async (t) => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "wardrobe-auth-persist-"));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+
+  const first = createAuth({ password: "first-password-123", dataDir });
+  const login = await call(first.middleware, {
+    method: "POST",
+    url: "/api/auth/login",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "admin", password: "first-password-123" }),
+  });
+  assert.equal(login.status, 200);
+  const cookie = cookieFrom(login);
+  assert.match(login.headers["Set-Cookie"], /Max-Age=34560000/);
+
+  // Simulate server/container restart with a new auth instance reading the same dataDir.
+  const second = createAuth({ password: "first-password-123", dataDir });
+  const afterRestart = await call(second.middleware, { url: "/api/auth/session", headers: { cookie } });
+  assert.equal(afterRestart.json.authenticated, true, "session survives restart");
+  assert.ok(afterRestart.headers["Set-Cookie"], "session check re-issues cookie so phone expiry keeps extending");
+  assert.match(afterRestart.headers["Set-Cookie"], /Max-Age=34560000/);
+  const fileStat = await stat(path.join(dataDir, ".auth-sessions.json"));
+  assert.equal(fileStat.mode & 0o777, 0o600, "session file is owner-only readable");
+
+  // Logout revokes permanently (including across restart).
+  await call(second.middleware, { method: "POST", url: "/api/auth/logout", headers: { cookie } });
+  const third = createAuth({ password: "first-password-123", dataDir });
+  const afterLogoutRestart = await call(third.middleware, { url: "/api/import/wardrobe", headers: { cookie } });
+  assert.equal(afterLogoutRestart.status, 401, "logged-out session stays invalid after restart");
+
+  // Password change invalidates previously saved sessions.
+  const fourth = createAuth({ password: "first-password-123", dataDir });
+  const login4 = await call(fourth.middleware, {
+    method: "POST",
+    url: "/api/auth/login",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "admin", password: "first-password-123" }),
+  });
+  const cookie4 = cookieFrom(login4);
+  const newPassword = createAuth({ password: "new-password-456", dataDir });
+  const withNewPassword = await call(newPassword.middleware, { url: "/api/auth/session", headers: { cookie: cookie4 } });
+  assert.equal(withNewPassword.json.authenticated, false);
 });
 
 test("rate limits repeated failed logins per client IP", async () => {

@@ -1,7 +1,9 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
 
 const COOKIE_NAME = "wardrobe_session";
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const COOKIE_MAX_AGE_SECONDS = 400 * 24 * 60 * 60; // 400 days (browser cookie cap), refreshed on every app open
 const LOGIN_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
 const MAX_LOGIN_FAILURES = 5;
 
@@ -50,7 +52,7 @@ async function readJsonBody(req, limit = 16 * 1024) {
   catch { throw Object.assign(new Error("Expected a JSON request body"), { status: 400 }); }
 }
 
-export function createAuth({ password, username = "admin" } = {}) {
+export function createAuth({ password, username = "admin", dataDir = "" } = {}) {
   if (typeof password !== "string" || !password) {
     throw new Error("AUTH_PASSWORD is required. Set a strong password in .env (see .env.example) before starting Wardrobe.");
   }
@@ -61,17 +63,39 @@ export function createAuth({ password, username = "admin" } = {}) {
   const salt = randomBytes(16);
   const expectedPassHash = scryptSync(password, salt, 32);
   const expectedUserHash = createHash("sha256").update(effectiveUsername).digest();
+  // Identifies the current password without storing it, so changing AUTH_PASSWORD revokes saved sessions.
+  const passwordTag = createHmac("sha256", password).update("wardrobe-session-store-v1").digest("hex");
+  const sessionsFile = dataDir ? path.join(dataDir, ".auth-sessions.json") : null;
 
-  const sessions = new Map(); // token -> expiresAt (ms)
+  const sessions = new Set(); // valid session tokens; never expire until logout or password change
   const failures = new Map(); // ip -> { count, resetAt }
+
+  if (sessionsFile) {
+    try {
+      const saved = JSON.parse(readFileSync(sessionsFile, "utf8"));
+      if (saved?.passwordTag === passwordTag && Array.isArray(saved.tokens)) {
+        for (const token of saved.tokens) if (typeof token === "string" && token) sessions.add(token);
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") console.warn(`Could not read saved sessions: ${error.message}`);
+    }
+  }
+
+  function saveSessions() {
+    if (!sessionsFile) return;
+    try {
+      mkdirSync(dataDir, { recursive: true });
+      const tmp = `${sessionsFile}.${randomBytes(4).toString("hex")}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ passwordTag, tokens: [...sessions] }), { mode: 0o600 });
+      renameSync(tmp, sessionsFile);
+    } catch (error) {
+      console.warn(`Could not save sessions: ${error.message}`);
+    }
+  }
 
   function isValidSession(req) {
     const token = readCookie(req.headers.cookie, COOKIE_NAME);
-    if (!token) return false;
-    const expiresAt = sessions.get(token);
-    if (!expiresAt) return false;
-    if (expiresAt <= Date.now()) { sessions.delete(token); return false; }
-    return true;
+    return Boolean(token) && sessions.has(token);
   }
 
   function sessionCookie(token, req, maxAgeSeconds) {
@@ -87,7 +111,9 @@ export function createAuth({ password, username = "admin" } = {}) {
       const { pathname } = new URL(req.url || "/", "http://localhost");
 
       if (pathname === "/api/auth/session" && req.method === "GET") {
-        return json(res, 200, { authenticated: isValidSession(req), username: effectiveUsername });
+        const authenticated = isValidSession(req);
+        const headers = authenticated ? { "Set-Cookie": sessionCookie(readCookie(req.headers.cookie, COOKIE_NAME), req, COOKIE_MAX_AGE_SECONDS) } : {};
+        return json(res, 200, { authenticated, username: effectiveUsername }, headers);
       }
 
       if (pathname === "/api/auth/login" && req.method === "POST") {
@@ -121,17 +147,16 @@ export function createAuth({ password, username = "admin" } = {}) {
         }
 
         failures.delete(ip);
-        for (const [token, expiresAt] of sessions) if (expiresAt <= now) sessions.delete(token);
         const token = randomBytes(32).toString("base64url");
-        const maxAge = Math.floor(SESSION_TTL_MS / 1000);
-        sessions.set(token, now + SESSION_TTL_MS);
-        return json(res, 200, { authenticated: true }, { "Set-Cookie": sessionCookie(token, req, maxAge) });
+        sessions.add(token);
+        saveSessions();
+        return json(res, 200, { authenticated: true }, { "Set-Cookie": sessionCookie(token, req, COOKIE_MAX_AGE_SECONDS) });
       }
 
       if (pathname === "/api/auth/logout" && req.method === "POST") {
         if (!isSameOrigin(req)) return json(res, 403, { error: "Forbidden origin" });
         const token = readCookie(req.headers.cookie, COOKIE_NAME);
-        if (token) sessions.delete(token);
+        if (token && sessions.delete(token)) saveSessions();
         return json(res, 200, { authenticated: false }, { "Set-Cookie": sessionCookie("", req, 0) });
       }
 
