@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -101,6 +101,65 @@ test("unreadable upload images return a clear 400 instead of a generic 500", asy
   });
   assert.equal(res.status, 400);
   assert.match(res.body.error, /Could not read that image/);
+});
+
+test("deleting a job mid-generation discards the late result without crashing on unhandled rejections", async (t) => {
+  const sharp = (await import("sharp")).default;
+  const { root, request } = await startApi(t, { MISTRAL_API_KEY: "test-mistral", OPENAI_API_KEY: "test-openai" });
+
+  // 64x64 red square centered on pure green (#00ff00) background so chroma cleanup succeeds cleanly.
+  const generatedPng = await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 0, g: 255, b: 0 } } })
+    .composite([{ input: await sharp({ create: { width: 32, height: 32, channels: 3, background: { r: 200, g: 20, b: 20 } } }).png().toBuffer(), left: 16, top: 16 }])
+    .png()
+    .toBuffer();
+  const originalPng = await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 120, g: 110, b: 100 } } }).png().toBuffer();
+
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => process.removeListener("unhandledRejection", onUnhandled));
+
+  for (const mode of ["error-response", "success-image"]) {
+    const id = `77777777-7777-4777-8777-7777777777${mode === "error-response" ? "01" : "02"}`;
+    const dir = path.join(root, "data", "jobs", id);
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "original.png"), originalPng);
+    await writeFile(path.join(dir, "crop.png"), originalPng);
+    await writeFile(path.join(dir, "job.json"), JSON.stringify({
+      id,
+      status: "active",
+      metadata: { name: "Race tee", part: "upperbody", color: "#c81414", secondaryColor: null, tags: [] },
+      stages: {
+        crop: { status: "review", decision: null, attempts: 0, assetUrl: `/api/import/assets/${id}/crop.png`, error: null, updatedAt: null },
+        garment: { status: "pending", decision: null, attempts: 0, assetUrl: null, error: null, updatedAt: null },
+        modeled: { status: "pending", decision: null, attempts: 0, assetUrl: null, error: null, updatedAt: null },
+      },
+      internal: { originalFile: "original.png", cropFile: "crop.png" },
+    }));
+
+    let releaseOpenAI;
+    const openAIGate = new Promise((resolve) => { releaseOpenAI = resolve; });
+    t.mock.method(globalThis, "fetch", async () => {
+      await openAIGate;
+      return mode === "error-response"
+        ? new Response(JSON.stringify({ error: { message: "upstream failed" } }), { status: 503 })
+        : new Response(JSON.stringify({ data: [{ b64_json: generatedPng.toString("base64") }] }), { status: 200 });
+    });
+
+    const approved = await request({ method: "POST", url: `/api/import/jobs/${id}/stages/crop/approve`, body: "{}" });
+    assert.equal(approved.status, 200);
+
+    // Job deleted while OpenAI generation is still in flight.
+    const deleted = await request({ method: "DELETE", url: `/api/import/jobs/${id}` });
+    assert.equal(deleted.status, 200);
+
+    releaseOpenAI();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    t.mock.restoreAll();
+
+    assert.deepEqual(unhandled, [], `unhandled rejection after deleting job (${mode})`);
+    await assert.rejects(stat(dir), /ENOENT/, `deleted job folder must not be resurrected (${mode})`);
+  }
 });
 
 test("blocks regeneration until the previous stage is approved", async (t) => {

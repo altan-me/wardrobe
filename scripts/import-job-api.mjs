@@ -509,6 +509,7 @@ export function wardrobeImportApi(options = {}) {
     if (running.has(lock)) return running.get(lock);
     const task = (async () => {
       const current = await loadJob(job.id);
+      if (!current) return; // Job was deleted before generation started.
       const stage = current.stages[stageName];
       stage.status = "processing"; stage.decision = null; stage.error = null; stage.attempts += 1; stage.updatedAt = new Date().toISOString();
       await saveJob(current);
@@ -521,13 +522,14 @@ export function wardrobeImportApi(options = {}) {
         if (!key) throw new Error("OPENAI_API_KEY is not configured");
         const imageModel = setting("OPENAI_IMAGE_MODEL", DEFAULT_OPENAI_IMAGE_MODEL);
         const imageQuality = setting("OPENAI_IMAGE_QUALITY", "high");
-        const sourceFile = stageName === "garment" && current.internal.cropFile ? current.internal.cropFile : current.internal.originalFile;
+        const sourceFile = stageName === "garment" && current.internal?.cropFile ? current.internal.cropFile : current.internal?.originalFile || "original.png";
         const originalData = await readFile(path.join(dir, sourceFile));
         let bytes;
         if (stageName === "garment") {
           chromaKeyUsed = chooseChromaKey(current.metadata.color);
           const basePrompt = options.garmentPrompt || buildGarmentPrompt(current.metadata, chromaKeyUsed);
           bytes = await editOpenAIImage({ key, baseUrl: openaiBaseUrl(), model: imageModel, quality: imageQuality, size: "1024x1024", images: [originalData], prompt: current.stages.garment.prompt ? `${basePrompt}\nUser regeneration direction: ${current.stages.garment.prompt}` : basePrompt });
+          if (!(await loadJob(current.id))) return; // Job deleted mid-generation; discard result.
           const rawName = `${stageName}-${stage.attempts}-source.png`;
           await writeFile(path.join(dir, rawName), bytes);
           failedAssetUrl = `${ASSET_ROOT}/${current.id}/${rawName}`;
@@ -549,8 +551,9 @@ export function wardrobeImportApi(options = {}) {
           const basePrompt = options.modeledPrompt || "Create a professional horizontal 3:2 editorial fashion photograph of the person in Image 1 wearing the exact garment from Image 2. Preserve the person's recognizable identity, face, hair, age and proportions. Preserve every garment color, material, fit, construction, graphic, logo and distinctive detail. Keep the complete featured item clearly visible and unobstructed, use understated neutral supporting clothes, realistic anatomy, natural light, authentic fabric, a tasteful real-world setting, and leave environmental space around the model. No text, watermark, product mockup, or synthetic appearance.";
           bytes = await editOpenAIImage({ key, baseUrl: openaiBaseUrl(), model: imageModel, quality: imageQuality, size: "1536x1024", images: [modelData, garmentData], prompt: current.stages.modeled.prompt ? `${basePrompt}\nUser regeneration direction: ${current.stages.modeled.prompt}` : basePrompt });
         }
-        await writeFile(output, bytes);
         const fresh = await loadJob(current.id);
+        if (!fresh) return; // Job deleted mid-generation; discard result without resurrecting its folder.
+        await writeFile(output, bytes);
         fresh.stages[stageName].status = "review";
         fresh.stages[stageName].assetUrl = `${ASSET_ROOT}/${fresh.id}/${path.basename(output)}`;
         fresh.stages[stageName].failedAssetUrl = null;
@@ -561,12 +564,16 @@ export function wardrobeImportApi(options = {}) {
         await saveJob(fresh);
       } catch (error) {
         const fresh = await loadJob(current.id);
+        if (!fresh) return; // Job deleted mid-generation; nothing left to mark failed.
         fresh.stages[stageName].status = "failed"; fresh.stages[stageName].error = error.message; fresh.stages[stageName].updatedAt = new Date().toISOString();
         if (typeof failedAssetUrl === "string") fresh.stages[stageName].failedAssetUrl = failedAssetUrl;
         if (chromaKeyUsed) fresh.stages[stageName].chromaKey = chromaKeyUsed;
         await saveJob(fresh);
       }
-    })().finally(() => running.delete(lock));
+    })()
+      // Callers fire-and-forget this task: never let a background failure become a process-killing unhandled rejection.
+      .catch((error) => console.error(`Background generation ${lock} failed unexpectedly:`, error))
+      .finally(() => running.delete(lock));
     running.set(lock, task);
     return task;
   }
