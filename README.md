@@ -102,7 +102,7 @@ Details: [import-clothes/SKILL.md](.agents/skills/import-clothes/SKILL.md), [gen
 
 ## Docker image (CI → GHCR)
 
-[`.github/workflows/container.yml`](.github/workflows/container.yml) runs `bun run check` on Bun and builds a `linux/amd64` image on `gcr.io/distroless/nodejs26-debian13:nonroot` with the Bun binary copied in (the distroless base provides the `libstdc++` that sharp's native binding needs; no shell, runs as non-root UID `65532`, runtime dependencies limited to `sharp` and the server `.mjs` files — no Vite or React).
+[`.github/workflows/container.yml`](.github/workflows/container.yml) runs `bun run check` on Bun and builds a `linux/amd64` image on `gcr.io/distroless/cc-debian13:nonroot` with the Bun binary copied in (no Node.js or shell in the image, runs as non-root UID `65532`, runtime dependencies limited to `sharp` and the server `.mjs` files — no Vite or React).
 
 - Pushes to `ghcr.io/<owner>/wardrobe` on `main` (`:latest`, `:sha-...`) and `v*` tags, using the built-in `GITHUB_TOKEN`. PRs run tests and build the image without pushing.
 - `.env` and `data/` are excluded via `.dockerignore` — secrets and personal photos are never baked into the image.

@@ -19,10 +19,9 @@ RUN bun -e 'const fs=require("node:fs");const version=JSON.parse(fs.readFileSync
   && cd /prod && bun install --production \
   && install -d -o 65532 -g 65532 /prod/data
 
-# Stage 3: Ultra-minimal distroless runtime — the Bun binary (only needs libc/libm, all present here)
-# copied into the distroless Node base, whose libstdc++ the sharp native binding requires.
-# Non-root (UID 65532), no shell.
-FROM gcr.io/distroless/nodejs26-debian13:nonroot
+# Stage 3: Ultra-minimal distroless C++ runtime — no Node, no shell, non-root (UID 65532).
+# libstdc++ (required by sharp's native binding) is included; only the Bun binary is added.
+FROM gcr.io/distroless/cc-debian13:nonroot
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 HOST=0.0.0.0
 COPY --from=prod-deps /usr/local/bin/bun /usr/local/bin/bun
