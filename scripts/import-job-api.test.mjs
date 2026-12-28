@@ -383,3 +383,220 @@ test("serializes overlapping approvals, edits, and deletes without losing librar
   assert.equal(onDisk[0].id, idB);
   assert.equal(onDisk[0].name, "Edited B");
 });
+
+test("library edits made after garment approval survive later modeled approval", async (t) => {
+  const { root, request } = await startApi(t);
+  const jobId = "55555555-5555-4555-8555-555555555555";
+  const id = await seedReviewJob(root, jobId, "AI name");
+
+  const approvedGarment = await request({ method: "POST", url: `/api/import/jobs/${jobId}/stages/garment/approve` });
+  assert.equal(approvedGarment.status, 200);
+
+  const patched = await request({
+    method: "PATCH",
+    url: `/api/import/wardrobe/${id}`,
+    body: JSON.stringify({ name: "My own name", color: "#ABCDEF", tags: ["mine"] }),
+  });
+  assert.equal(patched.status, 200);
+
+  const dir = path.join(root, "data", "jobs", jobId);
+  await writeFile(path.join(dir, "modeled-1.png"), Buffer.from("fake-modeled-image"));
+  const job = JSON.parse(await readFile(path.join(dir, "job.json"), "utf8"));
+  job.stages.modeled = {
+    status: "review",
+    decision: null,
+    attempts: 1,
+    assetUrl: `/api/import/assets/${jobId}/modeled-1.png`,
+    error: null,
+    updatedAt: null,
+  };
+  await writeFile(path.join(dir, "job.json"), JSON.stringify(job));
+
+  const approvedModeled = await request({ method: "POST", url: `/api/import/jobs/${jobId}/stages/modeled/approve` });
+  assert.equal(approvedModeled.status, 200);
+
+  const onDisk = JSON.parse(await readFile(path.join(root, "data", "library.json"), "utf8"));
+  const record = onDisk.find((item) => item.id === id);
+  assert.ok(record);
+  assert.equal(record.name, "My own name");
+  assert.equal(record.color, "#abcdef");
+  assert.deepEqual(record.tags, ["mine"]);
+  assert.equal(record.modeledImage, `/api/import/library/${id}-modeled.png`);
+});
+
+test("startup recovery restarts garment generation for crop-approved jobs stuck on pending", async (t) => {
+  const sharp = (await import("sharp")).default;
+  const root = await mkdtemp(path.join(os.tmpdir(), "wardrobe-recovery-test-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const id = "88888888-8888-4888-8888-888888888888";
+  const dir = path.join(root, "data", "jobs", id);
+  await mkdir(dir, { recursive: true });
+  const png = await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 20, g: 40, b: 60 } } }).png().toBuffer();
+  await writeFile(path.join(dir, "original.png"), png);
+  await writeFile(path.join(dir, "crop.png"), png);
+  await writeFile(path.join(dir, "job.json"), JSON.stringify({
+    id,
+    status: "active",
+    metadata: { name: "Recovered piece", part: "upperbody", color: "#112233", secondaryColor: null, tags: [] },
+    stages: {
+      crop: { status: "approved", decision: "approved", attempts: 0, assetUrl: `/api/import/assets/${id}/crop.png` },
+      garment: { status: "pending", decision: null, attempts: 0, assetUrl: null },
+      modeled: { status: "pending", decision: null, attempts: 0, assetUrl: null },
+    },
+    internal: { originalFile: "original.png", cropFile: "crop.png" },
+  }));
+
+  let fetchCalls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    fetchCalls += 1;
+    return new Response(JSON.stringify({ error: { message: "upstream failed" } }), { status: 503 });
+  });
+
+  const plugin = wardrobeImportApi({ env: { WARDROBE_DATA_DIR: "data", OPENAI_API_KEY: "test-openai" } });
+  await plugin.configResolved({ root });
+
+  const deadline = Date.now() + 1500;
+  let job;
+  while (Date.now() < deadline) {
+    job = JSON.parse(await readFile(path.join(dir, "job.json"), "utf8"));
+    if (job.stages.garment.attempts >= 1) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.ok(job.stages.garment.attempts >= 1, "startup recovery must restart garment generation");
+  assert.equal(job.stages.garment.attempts, 1);
+  assert.equal(fetchCalls, 1);
+});
+
+test("empty OPENAI_API_KEY env does not fall through to process.env", async (t) => {
+  const previous = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = "sk-from-shell";
+  t.after(() => {
+    if (previous === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = previous;
+  });
+  const { request } = await startApi(t, { OPENAI_API_KEY: "", IMAGE_PROVIDER: "openai" });
+  const res = await request({ url: "/api/import/config" });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.hasOpenaiApiKey, false);
+  assert.equal(res.body.hasImageApiKey, false);
+  assert.equal(res.body.ready, false);
+});
+
+test("regenerate returns 409 while the stage is still generating and leaves prompt untouched", async (t) => {
+  const sharp = (await import("sharp")).default;
+  const { root, request } = await startApi(t, { OPENAI_API_KEY: "test-openai" });
+  const id = "99999999-9999-4999-8999-999999999991";
+  const dir = path.join(root, "data", "jobs", id);
+  await mkdir(dir, { recursive: true });
+  const png = await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 40, g: 80, b: 120 } } }).png().toBuffer();
+  await writeFile(path.join(dir, "original.png"), png);
+  await writeFile(path.join(dir, "crop.png"), png);
+  await writeFile(path.join(dir, "job.json"), JSON.stringify({
+    id,
+    status: "active",
+    metadata: { name: "Locked tee", part: "upperbody", color: "#112233", secondaryColor: null, tags: [] },
+    stages: {
+      crop: { status: "review", decision: null, attempts: 0, assetUrl: `/api/import/assets/${id}/crop.png`, error: null },
+      garment: { status: "pending", decision: null, attempts: 0, assetUrl: null, error: null, prompt: null },
+      modeled: { status: "pending", decision: null, attempts: 0, assetUrl: null, error: null, prompt: null },
+    },
+    internal: { originalFile: "original.png", cropFile: "crop.png" },
+  }));
+
+  const generatedPng = await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 0, g: 255, b: 0 } } })
+    .composite([{ input: await sharp({ create: { width: 32, height: 32, channels: 3, background: { r: 200, g: 20, b: 20 } } }).png().toBuffer(), left: 16, top: 16 }])
+    .png()
+    .toBuffer();
+
+  let releaseFetch;
+  const fetchGate = new Promise((resolve) => { releaseFetch = resolve; });
+  let fetchStarted;
+  const fetchStartedPromise = new Promise((resolve) => { fetchStarted = resolve; });
+  t.mock.method(globalThis, "fetch", async () => {
+    fetchStarted();
+    await fetchGate;
+    return new Response(JSON.stringify({ data: [{ b64_json: generatedPng.toString("base64") }] }), { status: 200 });
+  });
+
+  const approved = await request({ method: "POST", url: `/api/import/jobs/${id}/stages/crop/approve` });
+  assert.equal(approved.status, 200);
+  await fetchStartedPromise;
+
+  const regenerated = await request({
+    method: "POST",
+    url: `/api/import/jobs/${id}/stages/garment/regenerate`,
+    body: JSON.stringify({ prompt: "new direction" }),
+  });
+  assert.equal(regenerated.status, 409);
+  const lockedJob = JSON.parse(await readFile(path.join(dir, "job.json"), "utf8"));
+  assert.notEqual(lockedJob.stages.garment.prompt, "new direction");
+
+  releaseFetch();
+  const deadline = Date.now() + 3000;
+  let settled;
+  while (Date.now() < deadline) {
+    settled = JSON.parse(await readFile(path.join(dir, "job.json"), "utf8"));
+    if (["review", "failed"].includes(settled.stages.garment.status)) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.ok(["review", "failed"].includes(settled.stages.garment.status));
+});
+
+test("failed garment cleanup preview can be accepted and approved into the library", async (t) => {
+  const sharp = (await import("sharp")).default;
+  const { root, request } = await startApi(t);
+  const id = "99999999-9999-4999-8999-999999999992";
+  const dir = path.join(root, "data", "jobs", id);
+  await mkdir(dir, { recursive: true });
+  const sourceName = "garment-1-source.png";
+  const sourcePng = await sharp({ create: { width: 128, height: 128, channels: 3, background: { r: 0, g: 255, b: 0 } } })
+    .composite([{ input: await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 200, g: 20, b: 20 } } }).png().toBuffer(), left: 32, top: 32 }])
+    .png()
+    .toBuffer();
+  await writeFile(path.join(dir, sourceName), sourcePng);
+  await writeFile(path.join(dir, "job.json"), JSON.stringify({
+    id,
+    status: "active",
+    metadata: { name: "Cleanup jacket", part: "upperbody", color: "#112233", secondaryColor: null, tags: [] },
+    stages: {
+      crop: { status: "approved", decision: "approved", attempts: 0, assetUrl: `/api/import/assets/${id}/crop.png` },
+      garment: {
+        status: "failed",
+        decision: null,
+        attempts: 1,
+        assetUrl: null,
+        failedAssetUrl: `/api/import/assets/${id}/${sourceName}`,
+        chromaKey: "#00ff00",
+        error: "cleanup failed",
+      },
+      modeled: { status: "failed", decision: null, attempts: 1, assetUrl: null },
+    },
+    internal: { originalFile: "original.png", cropFile: "crop.png" },
+  }));
+
+  const preview = await request({
+    method: "POST",
+    url: `/api/import/jobs/${id}/stages/garment/cleanup-preview`,
+    body: JSON.stringify({ tolerance: 46 }),
+  });
+  assert.equal(preview.status, 200);
+  assert.ok(preview.body.stages.garment.cleanupPreviewUrl);
+  assert.equal(typeof preview.body.stages.garment.cleanupDiagnostics.contaminatedPixels, "number");
+
+  const accepted = await request({
+    method: "POST",
+    url: `/api/import/jobs/${id}/stages/garment/cleanup-accept`,
+    body: JSON.stringify({ tolerance: 46 }),
+  });
+  assert.equal(accepted.status, 200);
+  assert.equal(accepted.body.stages.garment.status, "review");
+  assert.equal(accepted.body.stages.garment.assetUrl, preview.body.stages.garment.cleanupPreviewUrl);
+
+  const approved = await request({ method: "POST", url: `/api/import/jobs/${id}/stages/garment/approve` });
+  assert.equal(approved.status, 200);
+
+  const previewName = path.basename(new URL(preview.body.stages.garment.cleanupPreviewUrl, "http://localhost").pathname);
+  const previewBytes = await readFile(path.join(dir, previewName));
+  const libraryBytes = await readFile(path.join(root, "data", "imported", `import-${id}-garment.png`));
+  assert.ok(previewBytes.equals(libraryBytes), "approved library image must match the accepted cleanup preview");
+});

@@ -6,7 +6,7 @@ import path from "node:path";
 import process from "node:process";
 import sharp from "sharp";
 import { DEFAULT_OPENAI_BASE_URL, DEFAULT_OPENAI_IMAGE_MODEL, editOpenAIImage } from "./openai-image.mjs";
-import { processChromaBackground } from "./import-job-api.mjs";
+import { processChromaBackground } from "./chroma.mjs";
 
 try { process.loadEnvFile(fileURLToPath(new URL("../.env", import.meta.url))); }
 catch (error) { if (error.code !== "ENOENT") throw error; }

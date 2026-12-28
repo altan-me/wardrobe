@@ -68,7 +68,9 @@ async function requestMistralChat({ key, baseUrl, body }) {
       const detail = Array.isArray(parsed.detail) ? JSON.stringify(parsed.detail) : parsed.detail;
       message = parsed.message || detail || message;
     } catch { if (text) message += `: ${text.slice(0, 200)}`; }
-    throw new Error(message);
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
   }
 }
 
@@ -106,7 +108,7 @@ export async function analyzeGarments({ key, baseUrl = DEFAULT_MISTRAL_BASE_URL,
       });
     } catch (error) {
       // Network timeout / transient fetch failure: allow one retry; HTTP 4xx errors are thrown immediately.
-      if (pass === 0 && !(error instanceof Error && /\((4\d\d)\)/.test(error.message))) continue;
+      if (pass === 0 && !(error?.status >= 400 && error?.status < 500)) continue;
       throw error;
     }
 

@@ -73,6 +73,32 @@ test("analyzeGarments retries once with lower reasoning when output is truncated
   assert.equal(result[0].name, "Coat");
 });
 
+test("analyzeGarments does not retry 4xx responses and surfaces provider message", async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ message: "Unauthorized" }), { status: 401, headers: { "content-type": "application/json" } });
+  });
+  await assert.rejects(
+    analyzeGarments({ key: "k", model: "mistral-large-4", image: await solidPng(10, 10, { r: 1, g: 1, b: 1 }) }),
+    /Unauthorized/,
+  );
+  assert.equal(calls, 1, "401 must not be retried");
+});
+
+test("analyzeGarments caps exhausted 429 retries at four total fetch calls", async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ message: "Rate limit exceeded" }), { status: 429, headers: { "content-type": "application/json", "retry-after": "0.001" } });
+  });
+  await assert.rejects(
+    analyzeGarments({ key: "k", model: "mistral-large-4", image: await solidPng(10, 10, { r: 1, g: 1, b: 1 }) }),
+    /Rate limit exceeded/,
+  );
+  assert.equal(calls, 4, "inner retries make 4 attempts total with no outer retry");
+});
+
 test("analyzeGarments handles chunk content and omits reasoning_effort for non-small models", async (t) => {
   let sentBody;
   t.mock.method(globalThis, "fetch", async (_url, init) => {

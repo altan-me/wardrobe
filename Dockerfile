@@ -28,7 +28,7 @@ COPY --from=prod-deps --chown=65532:65532 /prod/node_modules ./node_modules
 COPY --from=prod-deps --chown=65532:65532 /prod/data ./data
 COPY --from=web-build --chown=65532:65532 /build/dist ./dist
 COPY --chown=65532:65532 server.mjs ./
-COPY --chown=65532:65532 scripts/auth.mjs scripts/import-job-api.mjs scripts/mistral-api.mjs scripts/openai-image.mjs scripts/gemini-image.mjs ./scripts/
+COPY --chown=65532:65532 scripts/auth.mjs scripts/chroma.mjs scripts/import-job-api.mjs scripts/mistral-api.mjs scripts/openai-image.mjs scripts/gemini-image.mjs ./scripts/
 
 EXPOSE 3000
 CMD ["server.mjs"]

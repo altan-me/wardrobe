@@ -6,6 +6,7 @@ import { analyzeGarments, DEFAULT_MISTRAL_BASE_URL, DEFAULT_VISION_MODEL } from 
 import { DEFAULT_OPENAI_BASE_URL, DEFAULT_OPENAI_IMAGE_MODEL, editOpenAIImage } from "./openai-image.mjs";
 import { DEFAULT_GEMINI_BASE_URL, DEFAULT_GEMINI_IMAGE_MODEL, editGeminiImage } from "./gemini-image.mjs";
 import { isSameOrigin } from "./auth.mjs";
+import { chooseChromaKey, cleanupTolerance, processChromaBackground, removeChromaBackground } from "./chroma.mjs";
 
 const API_ROOT = "/api/import/jobs";
 const ASSET_ROOT = "/api/import/assets";
@@ -43,18 +44,13 @@ function publicJob(job) {
   return copy;
 }
 
-function extension(mime = "image/png") {
-  return ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" })[mime] || "png";
-}
-
 function decodeImage(input) {
   const raw = input.imageDataUrl || input.imageBase64;
   if (!raw || typeof raw !== "string") throw Object.assign(new Error("imageDataUrl or imageBase64 is required"), { status: 400 });
-  const match = raw.match(/^data:([^;]+);base64,(.+)$/s);
-  const mime = match?.[1] || input.mimeType || "image/png";
-  const data = Buffer.from(match?.[2] || raw, "base64");
+  const match = raw.match(/^data:[^;]+;base64,(.+)$/s);
+  const data = Buffer.from(match?.[1] || raw, "base64");
   if (!data.length) throw Object.assign(new Error("Image payload is empty"), { status: 400 });
-  return { data, mime };
+  return { data };
 }
 
 function normalizeMetadata(value = {}) {
@@ -96,17 +92,6 @@ async function cropDetectedItem(bytes, boundingBox) {
   return sharp(bytes).extract({ left, top, width: right - left, height: bottom - top }).png().toBuffer();
 }
 
-function chooseChromaKey(primary = "#808080") {
-  const value = HEX_COLOR.test(primary) ? primary : "#808080";
-  const source = [1, 3, 5].map((offset) => Number.parseInt(value.slice(offset, offset + 2), 16));
-  const candidates = [[0, 255, 0], [255, 0, 255], [0, 255, 255]];
-  const selected = candidates.sort((a, b) => {
-    const distance = (color) => color.reduce((total, channel, index) => total + ((channel - source[index]) ** 2), 0);
-    return distance(b) - distance(a);
-  })[0];
-  return `#${selected.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
-}
-
 export function buildGarmentPrompt(metadata = {}, chromaKey = "#00ff00") {
   const name = metadata.name || "clothing item";
   const category = metadata.part || "wardrobe item";
@@ -134,148 +119,6 @@ Lighting: Neutral diffuse product lighting contained on the garment only.
 Avoid: person, body, skin, hair, mannequin, hanger, props, other garments, retail tags, cast shadow, contact shadow, reflection, watermark, caption, border, background variation, or chroma spill.
 
 Critical: Use no ${chromaKey} anywhere in the garment. Produce exactly one complete garment with a crisp, separable outer silhouette.`;
-}
-
-function cleanupTolerance(value) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? Math.max(18, Math.min(110, Math.round(parsed))) : 46;
-}
-
-function removeKeyedSpill(data, index, keyedChannels, neutralLevel) {
-  let remaining = Math.ceil(keyedChannels.reduce((total, channel) => total + data[index + channel], 0) - (neutralLevel * keyedChannels.length));
-  let active = keyedChannels.filter((channel) => data[index + channel] > 0);
-  while (remaining > 0 && active.length) {
-    const share = Math.ceil(remaining / active.length);
-    const next = [];
-    for (const channel of active) {
-      const reduction = Math.min(data[index + channel], share, remaining);
-      data[index + channel] -= reduction;
-      remaining -= reduction;
-      if (data[index + channel] > 0) next.push(channel);
-    }
-    active = next;
-  }
-}
-
-export async function processChromaBackground(bytes, key, options = {}) {
-  const tolerance = cleanupTolerance(options.tolerance);
-  const feather = 80;
-  const target = [1, 3, 5].map((offset) => Number.parseInt(key.slice(offset, offset + 2), 16));
-  const keyedChannels = target.map((channel, index) => channel > 200 ? index : null).filter((index) => index !== null);
-  const neutralChannels = target.map((channel, index) => channel < 55 ? index : null).filter((index) => index !== null);
-  const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  for (let index = 0; index < data.length; index += 4) {
-    const distance = Math.sqrt(
-      ((data[index] - target[0]) ** 2)
-      + ((data[index + 1] - target[1]) ** 2)
-      + ((data[index + 2] - target[2]) ** 2),
-    );
-    if (distance <= tolerance) {
-      data[index] = 0;
-      data[index + 1] = 0;
-      data[index + 2] = 0;
-      data[index + 3] = 0;
-    } else {
-      if (distance < tolerance + feather) data[index + 3] = Math.round(data[index + 3] * ((distance - tolerance) / feather));
-      const keyedLevel = keyedChannels.reduce((total, channel) => total + data[index + channel], 0) / keyedChannels.length;
-      const neutralLevel = neutralChannels.reduce((total, channel) => total + data[index + channel], 0) / neutralChannels.length;
-      const spill = Math.max(0, keyedLevel - neutralLevel);
-      if (spill > 0) {
-        const spillAlpha = Math.max(0, 1 - (Math.max(0, spill - 4) / 150));
-        data[index + 3] = Math.round(data[index + 3] * spillAlpha);
-        removeKeyedSpill(data, index, keyedChannels, neutralLevel);
-      }
-      if (data[index + 3] <= 8) {
-        data[index] = 0;
-        data[index + 1] = 0;
-        data[index + 2] = 0;
-        data[index + 3] = 0;
-      }
-    }
-  }
-  for (let index = 0; index < data.length; index += 4) {
-    if (data[index + 3] === 0) continue;
-    const keyedLevel = keyedChannels.reduce((total, channel) => total + data[index + channel], 0) / keyedChannels.length;
-    const neutralLevel = neutralChannels.reduce((total, channel) => total + data[index + channel], 0) / neutralChannels.length;
-    const residualSpill = Math.max(0, keyedLevel - neutralLevel);
-    if (residualSpill > 0) {
-      removeKeyedSpill(data, index, keyedChannels, neutralLevel);
-    }
-  }
-  const keyedOutput = await sharp(data, { raw: info }).png().toBuffer();
-  const framedOutput = await frameTransparentGarment(keyedOutput);
-  const { data: framedData, info: framedInfo } = await sharp(framedOutput).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  for (let index = 0; index < framedData.length; index += 4) {
-    if (framedData[index + 3] === 0) continue;
-    const keyedLevel = keyedChannels.reduce((total, channel) => total + framedData[index + channel], 0) / keyedChannels.length;
-    const neutralLevel = neutralChannels.reduce((total, channel) => total + framedData[index + channel], 0) / neutralChannels.length;
-    const residualSpill = Math.max(0, keyedLevel - neutralLevel);
-    if (residualSpill <= 0) continue;
-    removeKeyedSpill(framedData, index, keyedChannels, neutralLevel);
-  }
-  const output = await sharp(framedData, { raw: framedInfo }).png().toBuffer();
-  const verification = await verifyNoChromaSpill(output, key);
-  return { bytes: output, verification, tolerance };
-}
-
-export async function removeChromaBackground(bytes, key, options = {}) {
-  const result = await processChromaBackground(bytes, key, options);
-  if (options.strict !== false && result.verification.contaminatedPixels > 1) {
-    throw new Error(`Background cleanup left ${result.verification.contaminatedPixels} chroma-contaminated pixels`);
-  }
-  return result.bytes;
-}
-
-export async function frameTransparentGarment(bytes, canvasSize = 1024, occupancy = 0.88) {
-  const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  let minX = info.width;
-  let minY = info.height;
-  let maxX = -1;
-  let maxY = -1;
-  for (let index = 0, pixel = 0; index < data.length; index += 4, pixel += 1) {
-    if (data[index + 3] <= 8) continue;
-    const x = pixel % info.width;
-    const y = Math.floor(pixel / info.width);
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-  }
-  if (maxX < minX || maxY < minY) throw new Error("Background removal did not leave a visible garment");
-
-  const trimmed = await sharp(data, { raw: info })
-    .extract({ left: minX, top: minY, width: maxX - minX + 1, height: maxY - minY + 1 })
-    .png()
-    .toBuffer();
-  const targetSize = Math.max(1, Math.round(canvasSize * Math.max(0.5, Math.min(0.96, occupancy))));
-  const resized = await sharp(trimmed)
-    .resize(targetSize, targetSize, { fit: "inside", withoutEnlargement: false })
-    .png()
-    .toBuffer({ resolveWithObject: true });
-  const left = Math.floor((canvasSize - resized.info.width) / 2);
-  const top = Math.floor((canvasSize - resized.info.height) / 2);
-  return sharp({ create: { width: canvasSize, height: canvasSize, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-    .composite([{ input: resized.data, left, top }])
-    .png()
-    .toBuffer();
-}
-
-async function verifyNoChromaSpill(bytes, key) {
-  const target = [1, 3, 5].map((offset) => Number.parseInt(key.slice(offset, offset + 2), 16));
-  const keyedChannels = target.map((channel, index) => channel > 200 ? index : null).filter((index) => index !== null);
-  const neutralChannels = target.map((channel, index) => channel < 55 ? index : null).filter((index) => index !== null);
-  const { data } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  let contaminatedPixels = 0;
-  let maxSpill = 0;
-  for (let index = 0; index < data.length; index += 4) {
-    if (data[index + 3] === 0) continue;
-    const keyedLevel = keyedChannels.reduce((total, channel) => total + data[index + channel], 0) / keyedChannels.length;
-    const neutralLevel = neutralChannels.reduce((total, channel) => total + data[index + channel], 0) / neutralChannels.length;
-    const spill = Math.max(0, keyedLevel - neutralLevel);
-    maxSpill = Math.max(maxSpill, spill);
-    if (spill > 1.5) contaminatedPixels += 1;
-  }
-  return { contaminatedPixels, maxSpill };
 }
 
 async function atomicJson(file, value) {
@@ -309,7 +152,8 @@ export function wardrobeImportApi(options = {}) {
   const outfitRunning = new Map();
   let libraryQueue = Promise.resolve();
   let outfitsQueue = Promise.resolve();
-  const setting = (name, fallback = "") => options.env?.[name] || process.env[name] || fallback;
+  const env = options.env || process.env;
+  const setting = (name, fallback = "") => env[name] || fallback;
   const mistralBaseUrl = () => setting("MISTRAL_API_BASE_URL", DEFAULT_MISTRAL_BASE_URL).replace(/\/$/, "");
   const openaiBaseUrl = () => setting("OPENAI_API_BASE_URL", DEFAULT_OPENAI_BASE_URL).replace(/\/$/, "");
   const providerSetting = () => (setting("IMAGE_PROVIDER", "openai") || "openai").trim().toLowerCase();
@@ -482,12 +326,17 @@ export function wardrobeImportApi(options = {}) {
         prompt,
       });
       await mkdir(outfitImagesDir, { recursive: true });
-      await writeFile(path.join(outfitImagesDir, `${outfitId}.png`), bytes);
+      const imageFile = path.join(outfitImagesDir, `${outfitId}.png`);
+      await writeFile(imageFile, bytes);
       const now = new Date().toISOString();
-      await updateOutfits((records) => ({
-        next: records.map((record) => record.id === outfitId ? { ...record, modeledImage: `${OUTFIT_ASSET_ROOT}/${outfitId}.png?v=${Date.now()}`, status: "ready", error: null, updatedAt: now } : record),
-        result: null,
-      }));
+      const saved = await updateOutfits((records) => {
+        if (!records.some((record) => record.id === outfitId)) return { next: null, result: false };
+        return {
+          next: records.map((record) => record.id === outfitId ? { ...record, modeledImage: `${OUTFIT_ASSET_ROOT}/${outfitId}.png?v=${Date.now()}`, status: "ready", error: null, updatedAt: now } : record),
+          result: true,
+        };
+      });
+      if (!saved) await rm(imageFile, { force: true });
     } catch (error) {
       await updateOutfits((records) => ({
         next: records.map((record) => record.id === outfitId ? { ...record, status: "failed", error: error.message, updatedAt: new Date().toISOString() } : record),
@@ -524,14 +373,17 @@ export function wardrobeImportApi(options = {}) {
     const metadata = job.metadata || {};
     return updateImported((records) => {
       const existing = records.find((record) => record.id === id);
-      const record = {
-        id,
+      const base = existing || {
         name: metadata.name || "New piece",
         part: metadata.part || "upperbody",
         color: metadata.color || "#d8d0c2",
         secondaryColor: metadata.secondaryColor || null,
         palette: [metadata.color, metadata.secondaryColor].filter(Boolean),
         tags: Array.isArray(metadata.tags) ? metadata.tags : [],
+      };
+      const record = {
+        ...base,
+        id,
         image: `${LIBRARY_ASSET_ROOT}/${garmentName}`,
         thumbnail: `${LIBRARY_ASSET_ROOT}/${garmentName}`,
         modeledImage: modeledImage || existing?.modeledImage || null,
@@ -844,7 +696,7 @@ export function wardrobeImportApi(options = {}) {
             if (!current) return { next: null, result: null };
             const record = {
               ...current,
-              name: input.name !== undefined ? cleanOutfitText(input.name, current.name, 120) : current.name,
+              name: typeof input.name === "string" ? cleanOutfitText(input.name, "", 120) : current.name,
               note: input.note !== undefined ? cleanOutfitText(input.note, "", 500) : current.note,
               itemIds: nextItemIds || current.itemIds,
               updatedAt: new Date().toISOString(),
@@ -938,6 +790,7 @@ export function wardrobeImportApi(options = {}) {
           if (stageName === "crop") throw Object.assign(new Error("Upload the image again to create new crops"), { status: 400 });
           const requiredStage = stageName === "garment" ? "crop" : "garment";
           if (job.stages[requiredStage].status !== "approved") throw Object.assign(new Error(`Approve the ${requiredStage} stage before regenerating`), { status: 409 });
+          if (running.has(`${job.id}:${stageName}`)) throw Object.assign(new Error("This stage is already generating"), { status: 409 });
           const input = await body(req);
           job.stages[stageName].prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 1200) || null : null;
           job.stages[stageName].status = "queued";
@@ -1030,7 +883,7 @@ export function wardrobeImportApi(options = {}) {
           continue;
         }
         if (job.stages.crop && job.stages.crop.status !== "approved") continue;
-        if (["processing", "queued"].includes(job.stages.garment.status)) {
+        if (["pending", "processing", "queued"].includes(job.stages.garment.status)) {
           job.stages.garment.status = "pending";
           await saveJob(job);
           void generate(job, "garment");

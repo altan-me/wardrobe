@@ -389,7 +389,6 @@ function ItemEditor({ draft, setDraft, palette, sampling, setSampling, sampleSta
 
 function ItemViewer({ item, onClose, onSave, onDelete }) {
   const closeButtonRef = useRef(null);
-  const imageRef = useRef(null);
   const samplingCanvasRef = useRef(null);
   const shakeTimerRef = useRef(null);
   const [sampling, setSampling] = useState(null);
@@ -511,7 +510,6 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
       style={hasModeledImage ? { "--piece-rotation": pieceRotation } : undefined}
     >
       <img
-        ref={imageRef}
         src={item.image}
         alt={`Selected ${type.toLowerCase()}`}
         loading="eager"

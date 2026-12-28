@@ -49,7 +49,7 @@ The model reference photo (used for modeled photos of you) can either be placed 
 
 All settings live in `.env` (never committed; restart `npm run dev` after editing `.env`).
 
-| Variable | Default | Purpose |
+| Variable | Code default (when unset) | Purpose |
 | --- | --- | --- |
 | `AUTH_PASSWORD` | **Required** | Single-user login password (min 8 characters; app refuses to start if unset or too short) |
 | `AUTH_USERNAME` | `admin` | Single-user login username |
@@ -68,6 +68,8 @@ All settings live in `.env` (never committed; restart `npm run dev` after editin
 | `PORT` | `3000` (prod server) | Port for `npm start` and container runtime |
 | `HOST` | `0.0.0.0` | Bind address (`127.0.0.1` to restrict to this machine only) |
 | `MISTRAL_API_BASE_URL` / `OPENAI_API_BASE_URL` / `GEMINI_API_BASE_URL` | Official API URLs | Optional custom endpoint overrides |
+
+The table lists the code defaults used when a variable is unset. `.env.example` prefills newer models for cheaper/faster use: `MISTRAL_VISION_MODEL=mistral-5-flash`, `MISTRAL_VISION_REASONING_EFFORT=low`, and `OPENAI_IMAGE_MODEL=gpt-image-2.5-sunburst`.
 
 **Privacy & security notes:**
 - **Single-user session login:** All `/api/` routes (including photos and generation endpoints) require a signed-in session. Sessions use an `HttpOnly`, `SameSite=Lax` cookie (`Secure` is added automatically over HTTPS) and **do not expire** — they persist in `data/.auth-sessions.json` across server and container restarts, and the browser cookie's 400-day lifetime (browser maximum) is refreshed every time the app opens. You stay signed in until you tap **Sign out** (hamburger menu) or change `AUTH_PASSWORD`. Passwords are checked with `scrypt` + constant-time comparison, and logins are rate-limited (5 failures per 5 minutes per IP). Cross-origin `Origin` / `Sec-Fetch-Site` headers and non-JSON bodies on state-changing requests are rejected as CSRF protection.
@@ -97,7 +99,7 @@ Details: [import-clothes/SKILL.md](.agents/skills/import-clothes/SKILL.md), [gen
 
 ## Docker image (CI → GHCR)
 
-[`.github/workflows/container.yml`](.github/workflows/container.yml) runs `npm run check` on Node 26 LTS and builds a `linux/amd64` image from `gcr.io/distroless/nodejs26-debian13:nonroot` (no shell or package manager, runs as non-root UID `65532`, runtime dependencies limited to `sharp` and 5 server `.mjs` files — no Vite or React).
+[`.github/workflows/container.yml`](.github/workflows/container.yml) runs `npm run check` on Node 26 LTS and builds a `linux/amd64` image from `gcr.io/distroless/nodejs26-debian13:nonroot` (no shell or package manager, runs as non-root UID `65532`, runtime dependencies limited to `sharp` and the server `.mjs` files — no Vite or React).
 
 - Pushes to `ghcr.io/<owner>/wardrobe` on `main` (`:latest`, `:sha-...`) and `v*` tags, using the built-in `GITHUB_TOKEN`. PRs run tests and build the image without pushing.
 - `.env` and `data/` are excluded via `.dockerignore` — secrets and personal photos are never baked into the image.

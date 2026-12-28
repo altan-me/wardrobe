@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import http from "node:http";
-import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -189,4 +189,27 @@ test("standalone server refuses to start without AUTH_PASSWORD", async (t) => {
   const [code] = await new Promise((resolve) => child.once("exit", (...args) => resolve(args)));
   assert.equal(code, 1);
   assert.match(stderr, /AUTH_PASSWORD is required/);
+});
+
+test("Dockerfile runtime copy includes every module reachable from server.mjs", async () => {
+  const dockerfile = await readFile(path.join(repoRoot, "Dockerfile"), "utf8");
+  const seen = new Set();
+  const queue = [path.join(repoRoot, "server.mjs")];
+  while (queue.length) {
+    const file = queue.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const source = await readFile(file, "utf8");
+    for (const match of source.matchAll(/(?:from|import)\s+"(\.[^"]+)"/g)) {
+      if (!match[1].endsWith(".mjs")) continue;
+      queue.push(path.resolve(path.dirname(file), match[1]));
+    }
+  }
+  const scriptModules = [...seen]
+    .filter((file) => path.dirname(file) === path.join(repoRoot, "scripts"))
+    .map((file) => path.basename(file));
+  assert.ok(scriptModules.includes("chroma.mjs"), `expected chroma.mjs in import graph, got ${scriptModules.join(", ")}`);
+  for (const name of scriptModules) {
+    assert.ok(dockerfile.includes(`scripts/${name}`), `Dockerfile must copy scripts/${name}`);
+  }
 });

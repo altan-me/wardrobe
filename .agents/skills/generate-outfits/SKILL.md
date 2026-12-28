@@ -5,7 +5,7 @@ description: Curate complete outfits from the local Wardrobe database and genera
 
 # Generate Outfits
 
-Create a complete local outfit collection from `data/library.json`: select strong combinations, generate a square modeled image for each, verify every result, and save the finished manifest and images under `data/`.
+Create a complete local outfit collection from `data/library.json`: select strong combinations, generate a square modeled image for each, verify every result, and deliver the finished looks and images under `data/`.
 
 ## Begin with the count
 
@@ -66,20 +66,20 @@ Build `$WORK/outfits.json` with the final target count:
   "version": 1,
   "outfits": [
     {
-      "id": "navy-camel-classic",
+      "id": "outfit-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
       "name": "Navy & Camel Classic",
       "occasion": ["smart-casual", "office"],
       "garmentIds": ["import-...", "import-..."],
       "reason": "Deep navy and camel create controlled warm-cool contrast.",
       "setting": "a quiet warm-stone courtyard with restrained greenery",
-      "image": "outfit-images/navy-camel-classic.png",
+      "image": "outfit-images/outfit-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.png",
       "status": "planned"
     }
   ]
 }
 ```
 
-Use stable lowercase hyphenated IDs. Reject duplicate garment combinations even when names or settings differ.
+Give each outfit a unique UUID as its ID (`outfit-<uuid>`) and use it consistently as the image filename. Reject duplicate garment combinations even when names or settings differ.
 
 ## 3. Prepare references and prompts
 
@@ -133,12 +133,26 @@ Regenerate identity drift, missing or redesigned garments, fake closures or text
 After all requested outfits pass:
 
 1. Create `data/outfit-images/` if needed.
-2. Copy each accepted PNG to `data/outfit-images/OUTFIT-ID.png`.
-3. Set every accepted manifest image to `/api/import/outfits/OUTFIT-ID.png` only if the app exposes that endpoint; otherwise keep the repository-relative `outfit-images/OUTFIT-ID.png` path.
-4. Atomically write the exact requested collection to `data/outfits.json`.
-5. Reopen every copied file and verify that the count of images, unique outfit IDs, and accepted manifest records all equal the number the user requested.
+2. Copy each accepted PNG to `data/outfit-images/outfit-<uuid>.png` (the UUID must be 36 hex/hyphen characters).
+3. Atomically write/update `data/looks.json` as a JSON array, preserving existing records, replacing any record with the same id, and adding one record per accepted outfit with this exact schema (map manifest `garmentIds` to `itemIds`, `name` to `name`, `occasion` joined to a string for `note`, and `modeledImage` to the served asset path):
 
-Do not claim the current gallery displays outfits unless the app has an outfit route. The completed local assets and manifest are still the deliverable.
+```json
+{
+  "id": "outfit-<uuid>",
+  "name": "Navy & Camel Classic",
+  "itemIds": ["import-...", "import-..."],
+  "note": "smart-casual, office",
+  "modeledImage": "/api/import/outfit-assets/outfit-<uuid>.png",
+  "status": "ready",
+  "error": null,
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "updatedAt": "2026-01-01T00:00:00.000Z"
+}
+```
+
+4. Reopen every copied file and verify that this run's image count, unique outfit IDs, and records in `data/looks.json` all equal the number requested in this run, with no duplicate IDs.
+
+The app reads `data/looks.json` (not `data/outfits.json`) and serves images only from `/api/import/outfit-assets/outfit-<uuid>.png`, so refresh the Outfits tab to display the delivered looks.
 
 ## Finish
 

@@ -171,3 +171,57 @@ test("outfit generation requires OPENAI_API_KEY before queuing", async (t) => {
   assert.equal(res.status, 503);
   assert.match(res.json.error, /OPENAI_API_KEY/);
 });
+
+test("deleting an outfit while its modeled image is generating does not leave an orphan image", async (t) => {
+  const { root, ids, request } = await startOutfitServer(t);
+  const generatedPng = await solidPng(64, 64, { r: 30, g: 120, b: 220 });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => process.removeListener("unhandledRejection", onUnhandled));
+
+  let releaseFetch;
+  const fetchGate = new Promise((resolve) => { releaseFetch = resolve; });
+  let fetchStarted;
+  const fetchStartedPromise = new Promise((resolve) => { fetchStarted = resolve; });
+  t.mock.method(globalThis, "fetch", async () => {
+    fetchStarted();
+    await fetchGate;
+    return new Response(JSON.stringify({ data: [{ b64_json: generatedPng.toString("base64") }] }), { status: 200 });
+  });
+
+  const created = await request("POST", "/api/import/outfits", { name: "Race Look", itemIds: [ids[0], ids[1]] });
+  const id = created.json.id;
+  const started = await request("POST", `/api/import/outfits/${id}/generate`, {});
+  assert.equal(started.status, 202);
+  await fetchStartedPromise;
+
+  const deleted = await request("DELETE", `/api/import/outfits/${id}`);
+  assert.equal(deleted.status, 200);
+
+  releaseFetch();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  t.mock.restoreAll();
+
+  assert.deepEqual(unhandled, [], "deleting an outfit mid-generation must not cause unhandled rejections");
+  await assert.rejects(stat(path.join(root, "data", "outfit-images", `${id}.png`)), /ENOENT/);
+  const looks = JSON.parse(await readFile(path.join(root, "data", "looks.json"), "utf8"));
+  assert.deepEqual(looks, []);
+});
+
+test("PATCH outfit can clear the name to an empty string", async (t) => {
+  const { root, ids, request } = await startOutfitServer(t);
+  const created = await request("POST", "/api/import/outfits", { name: "Initial Look", itemIds: [ids[0], ids[1]] });
+  const id = created.json.id;
+  const patched = await request("PATCH", `/api/import/outfits/${id}`, { name: "   " });
+  assert.equal(patched.status, 200);
+  assert.equal(patched.json.name, "");
+  const onDisk = JSON.parse(await readFile(path.join(root, "data", "looks.json"), "utf8"));
+  assert.equal(onDisk[0].name, "");
+
+  const renamed = await request("PATCH", `/api/import/outfits/${id}`, { name: "Keep Me" });
+  assert.equal(renamed.json.name, "Keep Me");
+  const nulled = await request("PATCH", `/api/import/outfits/${id}`, { name: null });
+  assert.equal(nulled.status, 200);
+  assert.equal(nulled.json.name, "Keep Me", "non-string name input must keep the current name");
+});

@@ -26,6 +26,22 @@ export default defineConfig(({ mode, command }) => {
 
   plugins.push(wardrobeImportApi({ env }));
 
+  const root = process.cwd();
+  const dataDir = path.resolve(root, process.env.WARDROBE_DATA_DIR || env.WARDROBE_DATA_DIR || "data");
+  const configuredReference = (process.env.WARDROBE_MODEL_REFERENCE || env.WARDROBE_MODEL_REFERENCE || "").trim();
+  const modelReference = configuredReference ? path.resolve(root, configuredReference) : path.join(dataDir, "model-reference.png");
+  const escapeGlob = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const absoluteGlob = (value) => escapeGlob(value.split(path.sep).join("/"));
+  const deny = [".env", ".env.*", "*.{crt,pem}", "**/.git/**"];
+  if (dataDir.startsWith(root + path.sep)) {
+    deny.push(`${absoluteGlob(dataDir)}/**`);
+  } else if (dataDir === root) {
+    // Blocking the whole root would block the app, so block the known data entries by name.
+    for (const entry of [".auth-sessions.json", "library.json", "looks.json", "model-reference.png"]) deny.push(absoluteGlob(path.join(root, entry)));
+    for (const entry of ["jobs", "imported", "outfit-images"]) deny.push(`${absoluteGlob(path.join(root, entry))}/**`);
+  }
+  deny.push(absoluteGlob(modelReference));
+
   return {
     optimizeDeps: {
       include: ["react", "react-dom/client"],
@@ -33,6 +49,9 @@ export default defineConfig(({ mode, command }) => {
     server: {
       host,
       allowedHosts: [".local"],
+      fs: {
+        deny,
+      },
       warmup: {
         clientFiles: ["./src/main.jsx"],
       },
