@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, List, Plus, Trash, X } from "@phosphor-icons/react";
+import { CaretRight, Check, List, Plus, Trash, X } from "@phosphor-icons/react";
 import { ImageLightbox, WardrobeImportFlow } from "./import-flow.jsx";
 import { ModelReferencePicker } from "./ModelReferencePicker.jsx";
 import { OutfitGalleryItem, OutfitSelectionBar, OutfitViewer } from "./outfits.jsx";
 import { applyTheme, readInitialTheme, THEMES } from "./theme.js";
+import { COLOR_SWATCHES, matchesColorFamily } from "./colors.js";
 
 function HeaderMenu({ theme, onThemeChange, onReferenceChange }) {
   const [open, setOpen] = useState(false);
@@ -575,6 +576,9 @@ export function App() {
   const [items, setItems] = useState([]);
   const [outfits, setOutfits] = useState([]);
   const [activeType, setActiveType] = useState("all");
+  const [selectedColor, setSelectedColor] = useState(null);
+  const swatchStripRef = useRef(null);
+  const [canScrollColors, setCanScrollColors] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [selectedOutfitId, setSelectedOutfitId] = useState(null);
   const [selecting, setSelecting] = useState(false);
@@ -621,8 +625,14 @@ export function App() {
   const selectedOutfit = outfits.find((outfit) => outfit.id === selectedOutfitId) || null;
   const selectedOutfitPieces = selectedOutfit ? selectedOutfit.itemIds.map((id) => itemsById.get(id)).filter(Boolean) : [];
 
+  const categoryItems = useMemo(() => {
+    return activeType === "all" || activeType === "outfits" ? items : items.filter((item) => item.part === activeType);
+  }, [activeType, items]);
+
   const visibleItems = useMemo(() => {
-    const filtered = activeType === "all" || activeType === "outfits" ? items : items.filter((item) => item.part === activeType);
+    const filtered = selectedColor
+      ? categoryItems.filter((item) => matchesColorFamily(item.color, selectedColor))
+      : categoryItems;
     return [...filtered].sort((a, b) => {
       if (activeType === "all") {
         const typeDifference = (TYPE_ORDER[a.part] ?? 99) - (TYPE_ORDER[b.part] ?? 99);
@@ -630,7 +640,7 @@ export function App() {
       }
       return a.id.localeCompare(b.id);
     });
-  }, [activeType, items]);
+  }, [categoryItems, activeType, selectedColor]);
 
   const chooseType = (typeId) => {
     if (selecting && typeId === "outfits") return;
@@ -785,13 +795,33 @@ export function App() {
   }, []);
 
   const showingOutfits = activeType === "outfits" && !selecting;
+  const selectedSwatch = COLOR_SWATCHES.find((swatch) => swatch.id === selectedColor) || null;
+  const colorFilterShown = !showingOutfits && !loading && !error && items.length > 0;
+
+  const checkColorScroll = useCallback(() => {
+    const el = swatchStripRef.current;
+    setCanScrollColors(Boolean(el) && el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }, []);
+
+  useEffect(() => {
+    if (!colorFilterShown) return undefined;
+    checkColorScroll();
+    window.addEventListener("resize", checkColorScroll);
+    return () => window.removeEventListener("resize", checkColorScroll);
+  }, [colorFilterShown, checkColorScroll]);
 
   return (
     <div className={`app-shell${selectedItem ? " has-selection" : ""}`}>
-      <main className="gallery-pane">
+      <main className={`gallery-pane${colorFilterShown && !selecting ? " has-color-filter" : ""}`}>
         <header className="gallery-header">
           <div className="gallery-meta-row">
-            <p className="piece-count">{showingOutfits ? `${outfits.length} ${outfits.length === 1 ? "outfit" : "outfits"}` : `${items.length} ${items.length === 1 ? "piece" : "pieces"}`}</p>
+            <p className="piece-count">
+              {showingOutfits
+                ? `${outfits.length} ${outfits.length === 1 ? "outfit" : "outfits"}`
+                : selectedSwatch
+                  ? `${visibleItems.length} of ${categoryItems.length} ${categoryItems.length === 1 ? "piece" : "pieces"}`
+                  : `${items.length} ${items.length === 1 ? "piece" : "pieces"}`}
+            </p>
             <div className="header-actions">
               <button type="button" className="create-outfit-button" onClick={startSelecting} disabled={selecting || !items.length}>Create outfit</button>
               <HeaderMenu theme={theme} onThemeChange={setTheme} onReferenceChange={() => setReferenceVersion((v) => v + 1)} />
@@ -811,6 +841,58 @@ export function App() {
               </button>
             ))}
           </nav>
+          {colorFilterShown && (
+            <div className="color-filter" role="group" aria-label="Filter wardrobe by color">
+              <div className="color-filter-top">
+                <span className="color-filter-label">Color</span>
+                <span className="color-filter-status" aria-live="polite">
+                  {selectedSwatch ? <strong>{selectedSwatch.label}</strong> : "All colors"}
+                </span>
+              </div>
+              <div className={`color-filter-scroll${canScrollColors ? " has-more-colors" : ""}`}>
+                <div
+                  className="color-filter-swatches"
+                  ref={swatchStripRef}
+                  onScroll={checkColorScroll}
+                >
+                  <button
+                    type="button"
+                    className="color-filter-swatch color-filter-none"
+                    aria-pressed={!selectedColor}
+                    aria-label="All colors"
+                    title="All colors"
+                    onClick={() => setSelectedColor(null)}
+                  />
+                  {COLOR_SWATCHES.map((swatch) => {
+                    const active = selectedColor === swatch.id;
+                    return (
+                      <button
+                        key={swatch.id}
+                        type="button"
+                        className="color-filter-swatch"
+                        style={{ backgroundColor: swatch.hex }}
+                        aria-pressed={active}
+                        aria-label={swatch.label}
+                        title={swatch.label}
+                        onClick={() => setSelectedColor(active ? null : swatch.id)}
+                      />
+                    );
+                  })}
+                </div>
+                {canScrollColors && (
+                  <button
+                    type="button"
+                    className="color-filter-more"
+                    aria-label="More colors"
+                    title="More colors"
+                    onClick={() => swatchStripRef.current?.scrollBy({ left: 180 })}
+                  >
+                    <CaretRight size={13} weight="bold" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </header>
 
         {selecting && (
@@ -845,8 +927,11 @@ export function App() {
           ) : items.length ? <p className="status empty">No outfits saved yet — click “Create outfit” above to combine pieces.</p> : null
         )}
 
-        {!showingOutfits && !!items.length && (
-          <section className={`gallery-grid${selecting ? " is-picking" : ""}`} aria-label={`${TYPE_MAP[activeType]?.label || "All"} wardrobe items`}>
+        {!showingOutfits && !!items.length && visibleItems.length > 0 && (
+          <section
+            className={`gallery-grid${selecting ? " is-picking" : ""}`}
+            aria-label={`${TYPE_MAP[activeType]?.label || "All"} wardrobe items${selectedSwatch ? ` filtered by ${selectedSwatch.label}` : ""}`}
+          >
             {visibleItems.map((item) => (
               <GalleryItem
                 key={item.id}
@@ -856,6 +941,21 @@ export function App() {
               />
             ))}
           </section>
+        )}
+
+        {!showingOutfits && !!items.length && !loading && !error && visibleItems.length === 0 && (
+          <div className="gallery-empty">
+            <p className="gallery-empty-message">
+              {selectedSwatch
+                ? `No ${selectedSwatch.label.toLowerCase()} pieces in ${activeType === "all" ? "your wardrobe" : (TYPE_MAP[activeType]?.label || "this category").toLowerCase()}`
+                : `No items in ${(TYPE_MAP[activeType]?.label || "this category").toLowerCase()} yet`}
+            </p>
+            {selectedSwatch && (
+              <button type="button" className="secondary-button" onClick={() => setSelectedColor(null)}>
+                Clear color filter
+              </button>
+            )}
+          </div>
         )}
       </main>
 
