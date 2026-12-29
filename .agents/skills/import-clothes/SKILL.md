@@ -52,7 +52,7 @@ Keep all intermediate files under `$WORK`. Delete it only after delivery succeed
 
 Use `rg --files` first. Include JPEG, PNG, WebP, HEIC/HEIF, TIFF, BMP, and AVIF. Exclude `data/`, `dist/`, `node_modules/`, and `.git/`.
 
-Create upright RGB JPEG working copies at quality 95 or better without upscaling. Make labeled contact sheets of at most 12 photos and inspect every sheet. Inventory every deliberately worn top, jacket, bottom, accessory, and pair of shoes.
+Create upright RGB JPEG working copies at quality 95 or better without upscaling. Make labeled contact sheets of at most 12 photos and inspect every sheet. Inventory every deliberately worn top, jacket, bottom, one-piece garment, accessory, and pair of shoes.
 
 ### 2. Build the manifest
 
@@ -83,6 +83,7 @@ Use only these `part` values:
 - `upperbody` — tops
 - `wholebody_up` — jackets and outerwear
 - `lowerbody` — bottoms
+- `one_piece` — one-piece garments (dresses, jumpsuits, rompers)
 - `accessories_up` — accessories
 - `shoes` — shoes
 
@@ -159,7 +160,7 @@ Create a professional horizontal 3:2 editorial fashion photograph of the person 
 
 Preserve the person's recognizable face, hair, age, build, skin texture, and body proportions. Preserve the featured garment precisely: color, material, fit, construction, pattern, graphics, logos, text, proportions, closure, and distinctive details. Do not redesign, simplify, replace, or reinterpret it.
 
-Use understated neutral supporting clothes that complete the outfit without covering or competing with the featured item. Keep the full featured item and every important detail visible. Use a natural pose with arms and accessories away from it.
+Use understated neutral supporting clothes that complete the outfit without covering or competing with the featured item. If the featured item is a one-piece garment (dress, jumpsuit, romper), pair it only with plain neutral shoes — no leggings, trousers, or undershirts. Keep the full featured item and every important detail visible. Use a natural pose with arms and accessories away from it.
 
 Place the person in a tasteful real-world setting with warm professional natural light, realistic shadows, authentic skin and fabric texture, and restrained editorial color grading. Leave environmental breathing room for flexible cropping.
 

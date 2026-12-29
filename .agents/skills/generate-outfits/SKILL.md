@@ -19,7 +19,7 @@ Do the workflow end to end after receiving the count. Do not stop after returnin
 
 - Generate all modeled outfit images with the repo's bundled CLI `bun scripts/image-tool.mjs` (run from the repository root), which calls OpenAI's Images Edit API (`gpt-image-2` by default).
 - Require `OPENAI_API_KEY` in `.env` (the CLI loads `.env` automatically) or the environment before generating any image.
-- Require `data/library.json`, enough tops and bottoms for the requested count, and a local identity reference at `data/model-reference.png` or `WARDROBE_MODEL_REFERENCE`.
+- Require `data/library.json`, enough tops+bottoms and/or one-pieces for the requested count, and a local identity reference at `data/model-reference.png` or `WARDROBE_MODEL_REFERENCE`.
 - Keep every source garment and identity image local and unchanged.
 - Never add `data/`, the identity reference, garment images, or generated photos to Git.
 - Use only wardrobe items that exist in the current database and whose local assets resolve successfully.
@@ -38,6 +38,7 @@ Read `data/library.json`. Resolve `/api/import/library/FILENAME` assets to `data
 - `upperbody` — tops
 - `wholebody_up` — jackets and outer layers
 - `lowerbody` — bottoms
+- `one_piece` — one-piece garments (dresses, jumpsuits, rompers)
 - `accessories_up` — optional accessories
 - `shoes` — optional shoes
 
@@ -47,7 +48,7 @@ If the wardrobe cannot support the requested number of genuinely distinct outfit
 
 ## 2. Curate the combinations
 
-Each outfit must contain exactly one top and one bottom, with an optional jacket, shoes, and restrained accessory. Use these principles recovered from the established Wardrobe outfit workflow:
+Each outfit must contain either exactly one top and one bottom, or one one-piece garment paired with shoes (and optionally an outer layer or restrained accessory) — never a separate top or bottom with a one-piece, and always 2–8 pieces in total (the app requires 2–8). Use these principles recovered from the established Wardrobe outfit workflow:
 
 - Favor tonal or analogous color harmony for cohesion.
 - Use complementary contrast selectively and keep one color or garment dominant.
@@ -86,10 +87,9 @@ Give each outfit a unique UUID as its ID (`outfit-<uuid>`) and use it consistent
 Create one generation package per outfit:
 
 1. Identity reference
-2. Exact top cutout
-3. Exact bottom cutout
-4. Optional exact outer layer
-5. Optional exact shoes or accessory only when deliberately selected
+2. Separates outfit: exact top cutout, then exact bottom cutout. One-piece outfit: one exact one-piece cutout instead (never both, and never add a separate top or bottom).
+3. Optional exact outer layer
+4. Exact shoes or accessory only when deliberately selected — except with a one-piece, where shoes are required to reach the 2-piece minimum
 
 Read [references/outfit-image-prompt.md](references/outfit-image-prompt.md) and fill its template from the exact outfit record. Inspect every outer-layer reference before choosing the layered clause; never infer a zipper, buttons, placket, opening, or closure.
 
@@ -97,9 +97,11 @@ Rotate restrained warm, natural settings across the collection while keeping one
 
 ## 4. Generate every outfit
 
-Create one square 1:1 modeled PNG per outfit with `scripts/image-tool.mjs edit --size 1024x1024`. Save working outputs outside `data/` until they pass review. Use the smallest valid set of references for each call and never omit a selected garment. Pass `--image` flags in the exact order from step 3 (identity reference first, then top, bottom, optional outer layer, optional shoes/accessory): each `--image` becomes a native OpenAI input image (`Image 1`, `Image 2`, …) in that order. In the filled prompt, keep `Image N` labels matching the `--image` flags you actually pass (e.g. no outer layer means shoes are `Image 4`).
+Create one square 1:1 modeled PNG per outfit with `scripts/image-tool.mjs edit --size 1024x1024`. Save working outputs outside `data/` until they pass review. Use the smallest valid set of references for each call and never omit a selected garment. Pass `--image` flags in the exact order from step 3 (identity reference first, then top and bottom — or the one-piece cutout instead — then optional outer layer, then optional shoes/accessory): each `--image` becomes a native OpenAI input image (`Image 1`, `Image 2`, …) in that order. In the filled prompt, keep `Image N` labels matching the `--image` flags you actually pass (with shoes and no outer layer: `Image 4` for a top and bottom outfit, `Image 3` for a one-piece outfit).
 
 ```bash
+# Separates outfit: pass --image "<top cutout>" then --image "<bottom cutout>" as shown below.
+# One-piece outfit: replace BOTH of those lines with one line: --image "<one-piece cutout>"
 bun scripts/image-tool.mjs edit \
   --size 1024x1024 \
   --image "<identity reference>" \

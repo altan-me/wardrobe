@@ -350,6 +350,25 @@ test("persists metadata edits to library.json while protecting immutable fields"
   assert.equal(missing.status, 404);
 });
 
+test("keeps the one_piece category instead of falling back to upperbody", async (t) => {
+  const { root, request } = await startApi(t);
+  const id = await seedReviewJob(root, "33333333-3333-4333-8333-333333333333", "Original dress");
+  const approved = await request({ method: "POST", url: `/api/import/jobs/${id.slice(7)}/stages/garment/approve` });
+  assert.equal(approved.status, 200);
+
+  const patched = await request({
+    method: "PATCH",
+    url: `/api/import/wardrobe/${id}`,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ part: "one_piece" }),
+  });
+  assert.equal(patched.status, 200);
+  assert.equal(patched.body.part, "one_piece");
+
+  const onDisk = JSON.parse(await readFile(path.join(root, "data", "library.json"), "utf8"));
+  assert.equal(onDisk[0].part, "one_piece");
+});
+
 test("serializes overlapping approvals, edits, and deletes without losing library.json entries", async (t) => {
   const { root, request } = await startApi(t);
   const jobA = "33333333-3333-4333-8333-333333333333";

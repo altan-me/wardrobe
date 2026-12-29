@@ -9,6 +9,7 @@ const PARTS = [
   ["upperbody", "Tops"],
   ["wholebody_up", "Jackets"],
   ["lowerbody", "Bottoms"],
+  ["one_piece", "One-piece"],
   ["accessories_up", "Accessories"],
   ["shoes", "Shoes"],
 ];

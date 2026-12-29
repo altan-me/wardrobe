@@ -15,7 +15,7 @@ const OUTFITS_API = "/api/import/outfits";
 const OUTFIT_ASSET_ROOT = "/api/import/outfit-assets";
 const STAGES = new Set(["crop", "garment", "modeled"]);
 const DECISIONS = new Set(["approve", "reject"]);
-const PARTS = new Set(["upperbody", "wholebody_up", "lowerbody", "accessories_up", "shoes"]);
+const PARTS = new Set(["upperbody", "wholebody_up", "lowerbody", "one_piece", "accessories_up", "shoes"]);
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 function json(res, status, value) {
@@ -315,7 +315,7 @@ export function wardrobeImportApi(options = {}) {
       const prompt = [
         `Create one photorealistic square editorial full-body fashion photograph of the exact person in Image 1 wearing ALL of the referenced garments below together as one complete outfit:`,
         pieceList,
-        `Preserve the person's recognizable face, hair, age, skin texture, and body proportions from Image 1. Preserve each garment's exact color, material, fit, construction, pattern, logos, and distinctive details — do not redesign, recolor, substitute, or omit any item. Layer and place each garment naturally on the correct part of the body (upperbody on torso, wholebody_up layered over tops as outerwear, lowerbody on legs, shoes on feet, accessories_up worn where appropriate). Show the complete person from head through shoes with realistic anatomy, natural proportions, natural light, and an understated real-world setting. No text, labels, watermarks, extra people, or extra unreferenced statement garments.`,
+        `Preserve the person's recognizable face, hair, age, skin texture, and body proportions from Image 1. Preserve each garment's exact color, material, fit, construction, pattern, logos, and distinctive details — do not redesign, recolor, substitute, or omit any item. Layer and place each garment naturally on the correct part of the body (upperbody on torso, wholebody_up layered over tops as outerwear, lowerbody on legs, one_piece covering torso and legs, shoes on feet, accessories_up worn where appropriate). Show the complete person from head through shoes with realistic anatomy, natural proportions, natural light, and an understated real-world setting. No text, labels, watermarks, extra people, or extra unreferenced statement garments.`,
         outfit.note ? `Occasion / styling note: ${outfit.note}` : "",
         extraPrompt ? `Additional direction: ${extraPrompt}` : "",
       ].filter(Boolean).join("\n\n");
