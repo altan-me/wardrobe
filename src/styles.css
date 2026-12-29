@@ -1044,7 +1044,7 @@ button { font: inherit; }
     padding: 30px 30px 36px;
     background: var(--paper);
   }
-  .viewer-heading { padding-top: 0; }
+  .viewer-heading:not(.modeled-heading) { padding-top: 0; }
   .viewer-icon-close { top: 18px; right: 18px; }
   .has-modeled-image .viewer-icon-close { top: 20px; right: 20px; }
   .has-modeled-image .viewer-details.editing { padding: 14px 30px 38px; }
@@ -1085,7 +1085,7 @@ button { font: inherit; }
   .has-modeled-image .viewer-icon-close { top: 20px; right: 20px; }
   .viewer-art.viewer-art-floating { right: 15px; bottom: 34px; flex-basis: auto; width: 40%; height: 158px; min-height: 0; padding: 0; }
   .has-modeled-image .viewer-details.editing { padding: 12px 22px 30px; }
-  .viewer-heading { padding-top: 0; }
+  .viewer-heading:not(.modeled-heading) { padding-top: 0; }
   .viewer-art { flex-basis: min(30vh, 260px); height: min(30vh, 260px); min-height: 190px; padding-block: 10px 8px; }
   .viewer-details { padding-top: 10px; }
   .details-label { margin-bottom: 16px; }
