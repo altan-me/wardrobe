@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Trash, X } from "@phosphor-icons/react";
+import { Check, MagnifyingGlassPlus, Trash, X } from "@phosphor-icons/react";
+import { ImageLightbox } from "./import-flow.jsx";
 import "./outfits.css";
 
 function Collage({ pieces, className = "" }) {
@@ -51,6 +52,7 @@ export function OutfitViewer({ outfit, pieces, onClose, onSave, onDelete, onGene
   const [regenPrompt, setRegenPrompt] = useState("");
   const [statusMsg, setStatusMsg] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [modeledZoom, setModeledZoom] = useState(false);
   const [busyLocal, setBusyLocal] = useState(false);
   const closeRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -98,6 +100,7 @@ export function OutfitViewer({ outfit, pieces, onClose, onSave, onDelete, onGene
   };
 
   return (
+    <>
     <div className="viewer-overlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div className="viewer-entry outfit-viewer-entry">
         <aside className="viewer outfit-viewer" role="dialog" aria-modal="true" aria-label={`Outfit ${outfit.name || ""}`}>
@@ -110,7 +113,12 @@ export function OutfitViewer({ outfit, pieces, onClose, onSave, onDelete, onGene
             </div>
 
             {outfit.modeledImage
-              ? <img className="outfit-viewer-photo" src={outfit.modeledImage} alt={`Modeled look for ${outfit.name}`} />
+              ? (
+                <button type="button" className="outfit-photo-zoom" onClick={() => setModeledZoom(true)} aria-label="Enlarge modeled image" title="Click to enlarge">
+                  <img className="outfit-viewer-photo" src={outfit.modeledImage} alt={`Modeled look for ${outfit.name}`} />
+                  <span className="photo-zoom-hint"><MagnifyingGlassPlus size={13} aria-hidden="true" /> Click to enlarge</span>
+                </button>
+              )
               : <div className="outfit-viewer-preview-empty"><Collage pieces={pieces} className="outfit-collage--large" /><p>No modeled photo yet. Save this idea as is, or generate a photo of yourself wearing it below.</p></div>}
 
             {statusMsg && <p className={`outfit-status-banner${statusMsg === "Changes saved." ? "" : " is-error"}`} role="status">{statusMsg}</p>}
@@ -154,5 +162,7 @@ export function OutfitViewer({ outfit, pieces, onClose, onSave, onDelete, onGene
         </aside>
       </div>
     </div>
+    {modeledZoom && outfit.modeledImage && <ImageLightbox src={outfit.modeledImage} alt={`Modeled look for ${outfit.name}`} onClose={() => setModeledZoom(false)} />}
+    </>
   );
 }

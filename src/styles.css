@@ -381,6 +381,39 @@ button { font: inherit; }
   object-position: 51% 43%;
 }
 
+.modeled-hero__zoom {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  width: 100%;
+  height: 370px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.modeled-hero__zoom:hover .modeled-hero-photo { filter: brightness(.97); }
+.modeled-hero__zoom:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+
+.photo-zoom-hint {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: rgba(25, 23, 24, .72);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: .03em;
+  pointer-events: none;
+}
+
 .modeled-hero::before,
 .modeled-hero::after {
   content: "";
@@ -533,7 +566,7 @@ button { font: inherit; }
   --piece-rotation: -2deg;
   position: absolute;
   right: 20px;
-  bottom: 2px;
+  bottom: 40px;
   z-index: 5;
   flex: none;
   width: 36%;
@@ -1044,12 +1077,13 @@ button { font: inherit; }
   .viewer { padding: max(24px, env(safe-area-inset-top)) 22px max(28px, env(safe-area-inset-bottom)); }
   .modeled-hero { flex-basis: 360px; height: 360px; }
   .modeled-hero-photo { height: 326px; object-position: 49% 43%; }
+  .modeled-hero__zoom { height: 326px; }
   .modeled-hero::before { height: 150px; }
   .modeled-hero::after { height: 112px; }
   .modeled-heading { top: 20px; left: 20px; padding: 11px 13px 12px; }
   .modeled-heading h2 { font-size: 17px; }
   .has-modeled-image .viewer-icon-close { top: 20px; right: 20px; }
-  .viewer-art.viewer-art-floating { right: 15px; bottom: 0; flex-basis: auto; width: 40%; height: 158px; min-height: 0; padding: 0; }
+  .viewer-art.viewer-art-floating { right: 15px; bottom: 34px; flex-basis: auto; width: 40%; height: 158px; min-height: 0; padding: 0; }
   .has-modeled-image .viewer-details.editing { padding: 12px 22px 30px; }
   .viewer-heading { padding-top: 0; }
   .viewer-art { flex-basis: min(30vh, 260px); height: min(30vh, 260px); min-height: 190px; padding-block: 10px 8px; }

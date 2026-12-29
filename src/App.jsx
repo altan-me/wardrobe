@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CaretRight, Check, List, Plus, SignOut, Trash, X } from "@phosphor-icons/react";
+import { CaretRight, Check, List, MagnifyingGlassPlus, Plus, SignOut, Trash, X } from "@phosphor-icons/react";
 import { ImageLightbox, WardrobeImportFlow } from "./import-flow.jsx";
 import { ModelReferencePicker } from "./ModelReferencePicker.jsx";
 import { OutfitGalleryItem, OutfitSelectionBar, OutfitViewer } from "./outfits.jsx";
@@ -399,6 +399,7 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
   const [shaking, setShaking] = useState(false);
   const [closeBlocked, setCloseBlocked] = useState(false);
   const [saveStatus, setSaveStatus] = useState("");
+  const [modeledZoom, setModeledZoom] = useState(false);
   const type = TYPE_MAP[item.part]?.singular || "Wardrobe item";
   useEffect(() => { setSaveStatus(""); }, [item.id]);
   const hasModeledImage = Boolean(item.modeledImage);
@@ -462,6 +463,7 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
   }, [isDirty]);
 
   useEffect(() => {
+    setModeledZoom(false);
     setSampling(null);
     setSampleStatus("");
     setPalette(item.palette || []);
@@ -523,6 +525,7 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
   );
 
   return (
+    <>
     <div className="viewer-overlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && requestClose()}>
     <div className="viewer-entry">
     <aside className={`viewer editing${hasModeledImage ? " has-modeled-image" : ""}${shaking ? " shake" : ""}`} role="dialog" aria-modal="true" aria-label="Selected wardrobe item">
@@ -532,13 +535,16 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
 
       {hasModeledImage ? (
         <div className="modeled-hero">
-          <img
-            className="modeled-hero-photo"
-            src={item.modeledImage}
-            alt={`${draft.name || type} worn by a model`}
-            loading="eager"
-            decoding="async"
-          />
+          <button type="button" className="modeled-hero__zoom" onClick={() => setModeledZoom(true)} aria-label="Enlarge modeled image" title="Click to enlarge">
+            <img
+              className="modeled-hero-photo"
+              src={item.modeledImage}
+              alt={`${draft.name || type} worn by a model`}
+              loading="eager"
+              decoding="async"
+            />
+            <span className="photo-zoom-hint"><MagnifyingGlassPlus size={13} aria-hidden="true" /> Click to enlarge</span>
+          </button>
           <div className="viewer-heading modeled-heading">
             <div>
               <h2>{draft.name || TYPE_MAP[draft.part]?.singular}</h2>
@@ -584,6 +590,8 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
     </aside>
     </div>
     </div>
+    {modeledZoom && <ImageLightbox src={item.modeledImage} alt={`${draft.name || type} worn by a model`} onClose={() => setModeledZoom(false)} />}
+    </>
   );
 }
 
