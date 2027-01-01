@@ -66,6 +66,7 @@ All settings live in `.env` (never committed; restart `bun run dev` after editin
 | `MISTRAL_VISION_REASONING_EFFORT` | `high` | Reasoning effort (`low`/`medium`/`high` for Large 4; `none`/`high` for Small 4; `low`/`high`/`max` for `mistral-5-flash` — it does not accept `medium` or `none`) |
 | `OPENAI_IMAGE_MODEL` | `gpt-image-2` | Image generation/edit model |
 | `OPENAI_IMAGE_QUALITY` | `high` | Image quality (`low`/`medium`/`high` — use `medium` to spend less while testing) |
+| `IMAGE_BUDGET_USD` | _(unset)_ | Optional monthly image-generation budget in USD; shown as a progress bar in the header menu. Local spend is estimated from provider token counts recorded in `data/usage.jsonl` (list prices, not your remaining prepaid balance) |
 | `WARDROBE_MODEL_REFERENCE` | `data/model-reference.png` | Path to your identity reference photo |
 | `WARDROBE_DATA_DIR` | `data` | Local data directory |
 | `PORT` | `3000` (prod server) | Port for `bun start` and container runtime |

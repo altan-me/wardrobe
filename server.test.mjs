@@ -72,7 +72,8 @@ test("standalone server serves static shell, enforces auth, allows LAN Host, gua
   delete env.AUTH_PASSWORD;
   delete env.AUTH_USERNAME;
 
-  const child = spawn(process.execPath, [path.join(tempDir, "server.mjs")], { env, stdio: ["ignore", "pipe", "pipe"] });
+  // cwd: tempDir stops Bun auto-loading the repo .env into the spawned server.
+  const child = spawn(process.execPath, [path.join(tempDir, "server.mjs")], { env, cwd: tempDir, stdio: ["ignore", "pipe", "pipe"] });
   t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); });
 
   await waitForServer(child);
@@ -183,7 +184,7 @@ test("standalone server refuses to start without AUTH_PASSWORD", async (t) => {
   const env = { ...process.env, PORT: String(await freePort()), WARDROBE_DATA_DIR: path.join(tempDir, "data") };
   delete env.AUTH_PASSWORD;
 
-  const child = spawn(process.execPath, [path.join(tempDir, "server.mjs")], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [path.join(tempDir, "server.mjs")], { env, cwd: tempDir, stdio: ["ignore", "pipe", "pipe"] });
   let stderr = "";
   child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
   const [code] = await new Promise((resolve) => child.once("exit", (...args) => resolve(args)));

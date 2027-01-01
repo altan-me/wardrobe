@@ -7,6 +7,7 @@ import { DEFAULT_OPENAI_BASE_URL, DEFAULT_OPENAI_IMAGE_MODEL, editOpenAIImage } 
 import { DEFAULT_GEMINI_BASE_URL, DEFAULT_GEMINI_IMAGE_MODEL, editGeminiImage } from "./gemini-image.mjs";
 import { isSameOrigin } from "./auth.mjs";
 import { chooseChromaKey, cleanupTolerance, processChromaBackground, removeChromaBackground } from "./chroma.mjs";
+import { appendUsageEntry, loadUsageEntries, summarizeUsage } from "./usage-ledger.mjs";
 
 const API_ROOT = "/api/import/jobs";
 const ASSET_ROOT = "/api/import/assets";
@@ -165,8 +166,10 @@ export function wardrobeImportApi(options = {}) {
   const imageKeyEnv = () => (imageProvider() === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY");
   const imageKey = () => (imageProvider() === "gemini" ? setting("GEMINI_API_KEY") || setting("GOOGLE_API_KEY") : setting("OPENAI_API_KEY")).trim();
 
+  const onUsage = (entry) => (dataDir ? appendUsageEntry(path.join(dataDir, "usage.jsonl"), entry) : null);
+
   // Single dispatch point so all three generation flows share the selected image provider.
-  async function editImage({ prompt, images, size }) {
+  async function editImage({ prompt, images, size, flow = null }) {
     const providerError = imageProviderError();
     if (providerError) throw new Error(providerError);
     const key = imageKey();
@@ -180,6 +183,8 @@ export function wardrobeImportApi(options = {}) {
         prompt,
         images,
         size,
+        flow,
+        onUsage,
       });
     }
     return editOpenAIImage({
@@ -190,6 +195,8 @@ export function wardrobeImportApi(options = {}) {
       prompt,
       images,
       size,
+      flow,
+      onUsage,
     });
   }
 
@@ -324,6 +331,7 @@ export function wardrobeImportApi(options = {}) {
         size: "1024x1024",
         images: [modelData, ...garmentBuffers],
         prompt,
+        flow: "outfit",
       });
       await mkdir(outfitImagesDir, { recursive: true });
       const imageFile = path.join(outfitImagesDir, `${outfitId}.png`);
@@ -414,7 +422,7 @@ export function wardrobeImportApi(options = {}) {
         if (stageName === "garment") {
           chromaKeyUsed = chooseChromaKey(current.metadata.color);
           const basePrompt = options.garmentPrompt || buildGarmentPrompt(current.metadata, chromaKeyUsed);
-          bytes = await editImage({ size: "1024x1024", images: [originalData], prompt: current.stages.garment.prompt ? `${basePrompt}\nUser regeneration direction: ${current.stages.garment.prompt}` : basePrompt });
+          bytes = await editImage({ size: "1024x1024", images: [originalData], prompt: current.stages.garment.prompt ? `${basePrompt}\nUser regeneration direction: ${current.stages.garment.prompt}` : basePrompt, flow: "garment" });
           if (!(await loadJob(current.id))) return; // Job deleted mid-generation; discard result.
           const rawName = `${stageName}-${stage.attempts}-source.png`;
           await writeFile(path.join(dir, rawName), bytes);
@@ -435,7 +443,7 @@ export function wardrobeImportApi(options = {}) {
             throw error;
           }
           const basePrompt = options.modeledPrompt || "Create a professional horizontal 3:2 editorial fashion photograph of the person in Image 1 wearing the exact garment from Image 2. Preserve the person's recognizable identity, face, hair, age and proportions. Preserve every garment color, material, fit, construction, graphic, logo and distinctive detail. Keep the complete featured item clearly visible and unobstructed, use understated neutral supporting clothes, realistic anatomy, natural light, authentic fabric, a tasteful real-world setting, and leave environmental space around the model. No text, watermark, product mockup, or synthetic appearance.";
-          bytes = await editImage({ size: "1536x1024", images: [modelData, garmentData], prompt: current.stages.modeled.prompt ? `${basePrompt}\nUser regeneration direction: ${current.stages.modeled.prompt}` : basePrompt });
+          bytes = await editImage({ size: "1536x1024", images: [modelData, garmentData], prompt: current.stages.modeled.prompt ? `${basePrompt}\nUser regeneration direction: ${current.stages.modeled.prompt}` : basePrompt, flow: "modeled" });
         }
         const fresh = await loadJob(current.id);
         if (!fresh) return; // Job deleted mid-generation; discard result without resurrecting its folder.
@@ -478,6 +486,11 @@ export function wardrobeImportApi(options = {}) {
       }
       if (url.pathname === "/api/import/config" && req.method === "GET") {
         return json(res, 200, await setupStatus());
+      }
+      if (url.pathname === "/api/import/usage" && req.method === "GET") {
+        const entries = await loadUsageEntries(path.join(dataDir, "usage.jsonl"));
+        const budget = Number(setting("IMAGE_BUDGET_USD"));
+        return json(res, 200, summarizeUsage(entries, { budgetUsd: Number.isFinite(budget) ? budget : null }));
       }
       if (url.pathname === "/api/import/model-reference" && req.method === "GET") {
         const file = modelReferencePath();

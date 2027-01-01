@@ -6,14 +6,52 @@ import { OutfitGalleryItem, OutfitSelectionBar, OutfitViewer } from "./outfits.j
 import { applyTheme, readInitialTheme, THEMES } from "./theme.js";
 import { COLOR_SWATCHES, matchesColorFamily } from "./colors.js";
 
+const formatUsd = (value) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(value || 0);
+
+function UsageSummary({ usage }) {
+  if (!usage) return <p className="header-menu-hint">Loading…</p>;
+  if (!usage.allTimeCount) return <p className="header-menu-hint">No image generations tracked yet.</p>;
+  const images = (count) => `${count} image${count === 1 ? "" : "s"}`;
+  return (
+    <>
+      <p className="usage-line"><strong>{formatUsd(usage.monthCostUsd)}</strong> this month · {images(usage.monthCount)}</p>
+      <p className="usage-line usage-muted">Last month {formatUsd(usage.prevMonthCostUsd)} · All time {formatUsd(usage.allTimeCostUsd)} ({images(usage.allTimeCount)})</p>
+      {usage.breakdown.map((row) => (
+        <p className="usage-line" key={`${row.provider}|${row.model}|${row.quality}|${row.imageSize}`}>
+          {row.provider === "gemini" ? "Gemini" : "OpenAI"} {row.model}{row.quality ? ` · ${row.quality}` : row.imageSize ? ` · ${row.imageSize}` : ""} — {formatUsd(row.costUsd)} ({images(row.count)})
+        </p>
+      ))}
+      {usage.budgetUsd > 0 && (
+        <>
+          <div className="usage-budget" role="img" aria-label={`${formatUsd(usage.monthCostUsd)} of ${formatUsd(usage.budgetUsd)} monthly budget`}>
+            <span style={{ width: `${Math.min(100, (usage.monthCostUsd / usage.budgetUsd) * 100)}%` }} />
+          </div>
+          <p className="usage-line usage-muted">{formatUsd(usage.monthCostUsd)} of {formatUsd(usage.budgetUsd)} monthly budget</p>
+        </>
+      )}
+      <p className="usage-note">Estimated locally from token counts at list prices.</p>
+    </>
+  );
+}
+
 function HeaderMenu({ theme, onThemeChange, onReferenceChange }) {
   const [open, setOpen] = useState(false);
+  const [usage, setUsage] = useState(null);
   const [refSetup, setRefSetup] = useState(null);
   const [signingOut, setSigningOut] = useState(false);
   const [tick, setTick] = useState(0);
   const [lightboxSrc, setLightboxSrc] = useState(null);
   const wrapRef = useRef(null);
   const buttonRef = useRef(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/import/usage", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => { if (!cancelled && data) setUsage(data); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -81,6 +119,10 @@ function HeaderMenu({ theme, onThemeChange, onReferenceChange }) {
               onPreview={(src) => setLightboxSrc(src)}
             />
           ) : <p className="header-menu-hint">Loading…</p>}
+
+          <div className="header-menu-divider" />
+          <p className="header-menu-label">Image usage</p>
+          <UsageSummary usage={usage} />
 
           <div className="header-menu-divider" />
           <button

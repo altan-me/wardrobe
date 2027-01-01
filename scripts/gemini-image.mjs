@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { GEMINI_IMAGE_OUTPUT_TOKENS } from "./usage-ledger.mjs";
 
 export const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 export const DEFAULT_GEMINI_IMAGE_MODEL = "gemini-nano-banana-3";
@@ -17,6 +18,8 @@ export async function editGeminiImage({
   prompt,
   images,
   size = "1024x1024",
+  flow = null,
+  onUsage = null,
 }) {
   if (!key) throw new Error("GEMINI_API_KEY is not configured");
   if (!Array.isArray(images) || !images.length) throw new Error("editGeminiImage requires at least one input image");
@@ -60,6 +63,28 @@ export async function editGeminiImage({
     if (!encoded) {
       const reason = result.candidates?.[0]?.finishReason || result.promptFeedback?.blockReason;
       throw new Error(`Gemini image response did not contain image data${reason ? ` (${reason})` : ""}`);
+    }
+    if (onUsage) {
+      const metadata = result.usageMetadata || null;
+      const details = metadata?.candidatesTokensDetails || [];
+      const detailFor = (modality) => details.find((part) => part.modality === modality)?.tokenCount || 0;
+      const fallbackImageOut = GEMINI_IMAGE_OUTPUT_TOKENS[imageSize || "1K"] || 0;
+      const imageOut = detailFor("IMAGE") || (metadata ? Math.max((metadata.candidatesTokenCount || 0) - detailFor("TEXT"), 0) : fallbackImageOut);
+      try {
+        await onUsage({
+          provider: "gemini",
+          model: result.modelVersion || model,
+          flow,
+          size,
+          imageSize: imageSize || "1K",
+          // Gemini bills all input (text + images) at one rate, so promptTokenCount is one bucket.
+          textIn: metadata?.promptTokenCount ?? (images.length * 1120 + Math.ceil(prompt.length / 4)),
+          imageIn: 0,
+          textOut: (detailFor("TEXT") || Math.max((metadata?.candidatesTokenCount || 0) - imageOut, 0)) + (metadata?.thoughtsTokenCount || 0),
+          imageOut,
+          estimated: !metadata,
+        });
+      } catch { /* tracking never fails the generation (appendUsageEntry also swallows) */ }
     }
     // Model may return JPEG or PNG; normalize to PNG so all downstream assets are PNG as labeled.
     return sharp(Buffer.from(encoded, "base64")).png().toBuffer();

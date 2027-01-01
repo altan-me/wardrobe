@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { OPENAI_FALLBACK_OUTPUT_TOKENS } from "./usage-ledger.mjs";
 
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 export const DEFAULT_OPENAI_IMAGE_MODEL = "gpt-image-2";
@@ -11,6 +12,8 @@ export async function editOpenAIImage({
   images,
   size = "1024x1024",
   quality = "high",
+  flow = null,
+  onUsage = null,
 }) {
   if (!key) throw new Error("OPENAI_API_KEY is not configured");
   if (!Array.isArray(images) || !images.length) throw new Error("editOpenAIImage requires at least one input image");
@@ -46,6 +49,25 @@ export async function editOpenAIImage({
     }
     const encoded = result.data?.[0]?.b64_json;
     if (!encoded) throw new Error("OpenAI image response did not contain image data");
+    if (onUsage) {
+      const usage = result.usage || null;
+      const inputDetails = usage?.input_tokens_details || {};
+      const fallbackImageOut = OPENAI_FALLBACK_OUTPUT_TOKENS[size]?.[quality] || 0;
+      try {
+        await onUsage({
+          provider: "openai",
+          model: result.model || model,
+          flow,
+          size,
+          quality,
+          textIn: inputDetails.text_tokens ?? (inputDetails.image_tokens ? 0 : usage?.input_tokens || 0),
+          imageIn: inputDetails.image_tokens || 0,
+          textOut: usage?.output_tokens_details?.text_tokens || 0,
+          imageOut: usage?.output_tokens_details?.image_tokens ?? usage?.output_tokens ?? fallbackImageOut,
+          estimated: !usage,
+        });
+      } catch { /* tracking never fails the generation (appendUsageEntry also swallows) */ }
+    }
     return Buffer.from(encoded, "base64");
   }
 }

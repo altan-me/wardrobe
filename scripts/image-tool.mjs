@@ -6,6 +6,7 @@ import path from "node:path";
 import process from "node:process";
 import sharp from "sharp";
 import { DEFAULT_OPENAI_BASE_URL, DEFAULT_OPENAI_IMAGE_MODEL, editOpenAIImage } from "./openai-image.mjs";
+import { appendUsageEntry } from "./usage-ledger.mjs";
 import { processChromaBackground } from "./chroma.mjs";
 
 try { process.loadEnvFile(fileURLToPath(new URL("../.env", import.meta.url))); }
@@ -60,6 +61,8 @@ try {
       size: options.size || "1024x1024",
       prompt: options.prompt,
       images: inputs,
+      flow: "cli",
+      onUsage: (entry) => appendUsageEntry(path.join(path.resolve(fileURLToPath(new URL("../", import.meta.url)), process.env.WARDROBE_DATA_DIR || "data"), "usage.jsonl"), entry),
     });
     await writeFile(path.resolve(options.out), bytes);
     console.log(JSON.stringify({ ok: true, command: "edit", images: options.images.length, out: path.resolve(options.out) }));
