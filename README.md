@@ -19,6 +19,8 @@ This fork uses **Mistral vision** for garment detection, **OpenAI `gpt-image`** 
 
 ![Modeled wardrobe editor](docs/screenshots/editor.png)
 
+![Saved outfit viewer](docs/screenshots/outfits.png)
+
 ## Quick start
 
 Prerequisites: **Bun 1.3 or newer**, a Mistral API key, and an image-generation API key — either an **OpenAI API key** (default; billing is separate from a ChatGPT subscription) or a **paid Google Gemini API key** when `IMAGE_PROVIDER=gemini`.
